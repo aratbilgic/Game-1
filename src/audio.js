@@ -38,6 +38,15 @@
     return isFinite(f) && f > 20 && f < 18000 ? f : 220;
   }
 
+  // Four palette themes and the results theme, balanced by measured RMS.
+  var THEMES = [
+    { id: 11, gain: 0.57 },
+    { id: 4, gain: 0.32 },
+    { id: 6, gain: 0.27 },
+    { id: 10, gain: 0.33 },
+    { id: 2, gain: 0.42 }
+  ];
+
   function AudioEngine() {
     this.ctx = null;
     this.masterGain = null;
@@ -63,6 +72,9 @@
     this._biome = 0;
     this._dripTimer = null;
     this._musicTimer = null;
+    this._theme = null;
+    this._themeSource = null;
+    this._themeLoading = false;
     this._stepIndex = 0;
     this._phraseIndex = 0;
   }
@@ -105,7 +117,7 @@
       this._startAmbient();
       this._initLoops();
       this._scheduleWaterDrip();
-      this._startMusicSequencer();
+      this._selectTheme(this._biome);
     }
 
     // ALWAYS call resume() when suspended (fixes Chromium/WebView initial suspended AudioContext!)
@@ -255,9 +267,15 @@
     wBand.connect(wGain);
     wGain.connect(this.ambientFilter);
     wind.start();
+  };
 
+  AudioEngine.prototype._startFallbackScore = function () {
+    if (this._musicTimer) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    this._startMusicSequencer();
     // Warm breathing string/pad chord bed (routed through musicBus so Bullet-Time muffles it too)
-    var chord = BIOME_PADS[0];
+    var chord = BIOME_PADS[this._biome] || BIOME_PADS[0];
     var gains = [0.11, 0.075, 0.048, 0.032];
     this.padOscs = [];
     for (var i = 0; i < chord.length; i++) {
@@ -273,6 +291,85 @@
       g.connect(this.musicBus);
       osc.start();
       this.padOscs.push(osc);
+    }
+  };
+
+  AudioEngine.prototype._selectTheme = async function (index) {
+    var theme = THEMES[index] || THEMES[0];
+    if (this._musicTimer || (this._theme === theme && (this._themeLoading || this._themeSource))) return;
+    this._theme = theme;
+    // Keep direct file launches playable when local fetch is restricted.
+    if (window.location.protocol === 'file:' || !window.fetch) {
+      this._startFallbackScore();
+      return;
+    }
+    if (this._themeLoading) return;
+    this._themeLoading = true;
+    var ctx = this.ctx;
+    try {
+      // Serialize decodes and discard stale requests after quick biome changes.
+      while (true) {
+        theme = this._theme;
+        var response = await fetch('assets/audio/Adventure' + theme.id + '.wav');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        var bytes = await response.arrayBuffer();
+        if (theme !== this._theme) continue;
+        var buffer = await ctx.decodeAudioData(bytes);
+        if (theme !== this._theme) continue;
+
+        // Taper both edges to avoid clicks on hard-cut loop boundaries.
+        var fade = Math.min(Math.round(buffer.sampleRate * 0.04), Math.floor(buffer.length / 2));
+        for (var ch = 0; ch < buffer.numberOfChannels; ch++) {
+          var samples = buffer.getChannelData(ch);
+          for (var i = 0; i < fade; i++) {
+            samples[i] *= i / fade;
+            samples[samples.length - 1 - i] *= i / fade;
+          }
+        }
+
+        var source = ctx.createBufferSource();
+        var gain = ctx.createGain();
+        source.buffer = buffer;
+        source.loop = true;
+        source.connect(gain);
+        gain.connect(this.musicBus);
+        source.onended = function () {
+          source.disconnect();
+          gain.disconnect();
+        };
+        var start = ctx.currentTime;
+        if (this._themeSource) {
+          var previous = this._themeSource;
+          var volume = previous.gain.gain;
+          if (previous.start > start) {
+            // Cancel a queued track without interrupting the outgoing fade.
+            previous.source.stop(start);
+            start = previous.start;
+          } else {
+            var current = volume.value;
+            volume.cancelScheduledValues(start);
+            volume.setValueAtTime(current, start);
+            start += 0.45;
+            volume.linearRampToValueAtTime(0, start);
+            previous.source.stop(start);
+          }
+        }
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(theme.gain, start + 1.1);
+        source.start(start);
+        this._themeSource = { source: source, gain: gain, start: start };
+        break;
+      }
+    } catch (error) {
+      console.warn('[Aether Leap] Adventure' + theme.id + '.wav', error);
+      if (!this._themeSource && theme === this._theme) this._startFallbackScore();
+    } finally {
+      this._themeLoading = false;
+      if (theme !== this._theme) {
+        var pending = THEMES.indexOf(this._theme);
+        this._theme = null;
+        this._selectTheme(pending);
+      }
     }
   };
 
@@ -452,7 +549,9 @@
   };
 
   AudioEngine.prototype.setBiome = function (biomeIndex) {
-    if (!this.initialized || !this.ctx || biomeIndex === this._biome) return;
+    if (!this.initialized || !this.ctx) return;
+    this._selectTheme(biomeIndex);
+    if (biomeIndex === this._biome) return;
     this._biome = biomeIndex;
     var chord = BIOME_PADS[biomeIndex] || BIOME_PADS[0];
     var now = this.ctx.currentTime;
@@ -736,6 +835,7 @@
   };
 
   AudioEngine.prototype.playGoal = function () {
+    if (this.initialized && this.ctx) this._selectTheme(4);
     if (!this.initialized || !this.ctx || this.muted) return;
     var now = this.ctx.currentTime;
     var notes = [293.66, 440.0, 587.33, 739.99, 880.0, 1174.66];

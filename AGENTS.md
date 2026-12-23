@@ -22,7 +22,7 @@ Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır
 | `src/renderer.js` | DPR uyumlu çizim, parallax/atmosfer, HUD, efektler ve karakter animasyonu. Varsayılan `USE_PROCEDURAL_SPIRIT = true`; karakterde IK ve Verlet zincirleri kullanılır. |
 | `src/camera.js` | Yumuşak takip, deadzone, önden bakış, zoom, sınırlar ve ekran sarsıntısı; ekran/dünya koordinat dönüşümü. |
 | `src/particles.js` | Parçacıklar, halkalar, toz ve hareket izleri. |
-| `src/audio.js` | Prosedürel müzik, ambiyans ve efektler; dört bölge paleti, bullet-time filtresi, ses açma/kapatma. Ses ilk kullanıcı etkileşiminde başlatılır. |
+| `src/audio.js` | Bölge ve bitiş müzikleri, prosedürel ambiyans ve efektler, bullet-time filtresi ve ses açma/kapatma. Ses ilk kullanıcı etkileşiminde başlatılır. |
 | `assets/player/` | Alternatif sprite çizimi için `idle.png`, `run.png`, `jump.png`; `_backup/` içindeki mevcut görsel yedekleri de sürümlenir. |
 | `GDD.md` | İlk prototipin tasarım belgesi. Güncel mekanikler ve parkur için kaynak kodu esas alın. |
 
@@ -54,6 +54,11 @@ Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır
 Aktif parkur sırası: Uyanış Pisti → Pogo Uçurumu → Pençe Kulesi → Mühür Odası → Zincirleme Sınav → Zirve Sunakı. Altı bölge dört görsel/ses paletine eşlenir. Parkurda 14 kristal (ince engeller ve ağır mühürler), 6 pogo çekirdeği, başlangıç dahil 7 checkpoint ve bitişte Ruh Ağacı vardır.
 
 Bash küreleri, yukarı hava akımları, dikenler, zıplatıcı sporlar ve çöken platformlar için kod desteği bulunur; mevcut bölüm tanımları bunları yerleştirmez (`orbDefs`, `updrafts`, `thorns`, `sporeDefs` boş; platformlarda `crumble` tanımı yok). Bu özellikleri mevcut parkurda aktifmiş gibi belgelemeyin.
+
+## Müzik
+
+- `assets/audio/` içindeki temalar bölge paletine göre seçilir. Uyanış Pisti ve Pogo Uçurumu `Adventure11.wav`, Pençe Kulesi `Adventure4.wav`, Mühür Odası ve Zincirleme Sınav `Adventure6.wav`, Zirve Sunakı `Adventure10.wav`, bitiş ekranı `Adventure2.wav` kullanır.
+- Aynı anda tek tema döngüde çalar. Geçişte önceki parça 0,45 sn içinde kısılır, yenisi 1,1 sn içinde kendi ses seviyesine yükselir. WAV testi için HTTP sunucusu kullanın. Doğrudan dosyadan açılışta veya ilk tema yüklenemezse prosedürel müzik devreye girer.
 
 ## Mağara görselleri
 
