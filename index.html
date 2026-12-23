@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aether Leap</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="gameCanvas" aria-label="Aether Leap 2D Parkur Oyunu"></canvas>
+
+  <!-- Minimal top-right mute button (always accessible) -->
+  <button id="muteBtn" class="mute-btn" type="button" aria-label="Sesi Aç / Kapat (M)" title="Ses (M)">
+    <svg id="muteIconOn" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+    </svg>
+    <svg id="muteIconOff" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <line x1="23" y1="9" x2="17" y2="15"></line>
+      <line x1="17" y1="9" x2="23" y2="15"></line>
+    </svg>
+  </button>
+
+  <!-- Live Title Screen (transparent over live animated cavern world) -->
+  <div id="titleOverlay" class="overlay title-overlay">
+    <h1 class="game-title">AETHER LEAP</h1>
+    <p class="game-subtitle">Ruh ışığını takip et, boşluğu aş</p>
+    <button id="startBtn" class="primary-btn" type="button">BAŞLA</button>
+  </div>
+
+  <!-- Completion & Score Screen -->
+  <div id="endOverlay" class="overlay end-overlay hidden">
+    <div class="end-card">
+      <h2 class="end-title">PARKUR TAMAMLANDI</h2>
+      <div class="stats-row">
+        <div class="stat-item">
+          <span class="stat-label">SÜRE</span>
+          <span id="endTime" class="stat-value">00:00.00</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">DÜŞME</span>
+          <span id="endFalls" class="stat-value">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">EN İYİ SÜRE</span>
+          <span id="endBest" class="stat-value">—</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">KIRILAN KRİSTAL</span>
+          <span id="endCrystals" class="stat-value">0/0</span>
+        </div>
+      </div>
+      <p id="newRecordBadge" class="record-badge hidden">YENİ REKOR</p>
+      <button id="restartBtn" class="primary-btn" type="button">TEKRAR OYNA</button>
+    </div>
+  </div>
+
+  <script src="src/config.js?v=9"></script>
+  <script src="src/input.js?v=3"></script>
+  <script src="src/audio.js?v=4"></script>
+  <script src="src/particles.js"></script>
+  <script src="src/camera.js"></script>
+  <script src="src/level.js?v=2"></script>
+  <script src="src/player.js?v=10"></script>
+  <script src="src/renderer.js?v=11"></script>
+  <script src="src/main.js?v=4"></script>
+</body>
+</html>

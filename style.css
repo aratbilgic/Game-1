@@ -1,0 +1,204 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #040914;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: #e8f8ff;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+}
+
+/* Mute icon button (top-right) */
+.mute-btn {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 30;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(110, 255, 245, 0.34);
+  background: rgba(6, 16, 30, 0.52);
+  color: #c8f7ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.mute-btn:hover {
+  border-color: rgba(110, 255, 245, 0.8);
+  background: rgba(12, 30, 48, 0.72);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.mute-btn.muted {
+  color: rgba(175, 200, 218, 0.55);
+  border-color: rgba(130, 165, 190, 0.25);
+}
+
+/* Overlays */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+
+.overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Live transparent title screen */
+.title-overlay {
+  pointer-events: auto;
+  padding-bottom: 6vh;
+  background: radial-gradient(circle at 50% 48%, rgba(4, 10, 22, 0.12) 0%, rgba(4, 10, 22, 0.35) 100%);
+}
+
+.game-title {
+  font-size: clamp(2.8rem, 7vw, 5.2rem);
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  color: #f3ffff;
+  text-shadow: 0 0 38px rgba(78, 245, 235, 0.52), 0 4px 20px rgba(0, 0, 0, 0.55);
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.game-subtitle {
+  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  color: rgba(190, 242, 248, 0.86);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+  margin-bottom: 38px;
+  text-align: center;
+}
+
+.primary-btn {
+  appearance: none;
+  border: 1.5px solid rgba(110, 255, 245, 0.85);
+  background: rgba(10, 34, 48, 0.58);
+  color: #efffff;
+  font-family: inherit;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  padding: 14px 44px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 0 26px rgba(78, 245, 235, 0.22);
+  transition: transform 0.16s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.primary-btn:hover {
+  background: rgba(78, 245, 235, 0.22);
+  border-color: #ffffff;
+  box-shadow: 0 0 36px rgba(78, 245, 235, 0.45);
+  transform: translateY(-2px) scale(1.03);
+}
+
+.primary-btn:active {
+  transform: translateY(0) scale(0.99);
+}
+
+/* End / Score Screen */
+.end-overlay {
+  background: rgba(4, 10, 20, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.end-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 36px 46px;
+  border-radius: 18px;
+  border: 1px solid rgba(136, 255, 228, 0.42);
+  background: rgba(6, 17, 30, 0.78);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55), 0 0 42px rgba(78, 245, 235, 0.16);
+}
+
+.end-title {
+  font-size: clamp(1.35rem, 3vw, 1.9rem);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: #88ffe4;
+  margin-bottom: 28px;
+  text-align: center;
+}
+
+.stats-row {
+  display: flex;
+  gap: 34px;
+  margin-bottom: 26px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 96px;
+}
+
+.stat-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  color: rgba(165, 204, 226, 0.78);
+  margin-bottom: 6px;
+}
+
+.stat-value {
+  font-size: 1.48rem;
+  font-weight: 700;
+  color: #f3ffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #ffcf7a;
+  margin-bottom: 22px;
+  text-shadow: 0 0 14px rgba(255, 207, 122, 0.55);
+}
+
+.record-badge.hidden {
+  display: none;
+}

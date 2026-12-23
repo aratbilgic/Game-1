@@ -1,0 +1,65 @@
+# Aether Leap — proje rehberi
+
+## Çalıştırma ve teknik yapı
+
+Bu proje, atmosferik bir 2D parkur/aksiyon oyunudur. Saf JavaScript, HTML5 Canvas 2D, CSS ve Web Audio API kullanır. Paket yöneticisi, harici bağımlılık, derleme adımı veya test çatısı yoktur. `index.html` doğrudan tarayıcıda açılabilir; geliştirmede herhangi bir statik HTTP sunucusuyla da sunulabilir. Dizin yapısı GitHub Pages üzerinde statik sunuma uygundur.
+
+Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır. ES modülü veya bundler varsaymayın. `index.html` içindeki yükleme sırası önemlidir:
+
+`config → input → audio → particles → camera → level → player → renderer → main`
+
+## Dosyaların sorumlulukları
+
+| Dosya | Sorumluluk |
+| --- | --- |
+| `index.html` | Canvas, başlangıç/bitiş ekranları, ses düğmesi ve script sırası. |
+| `style.css` | Tam ekran yerleşim ve HTML arayüzünün görünümü. |
+| `src/config.js` | Fizik, hareket, Bash, kamera ve renk ayarları (`Game.Config`). |
+| `src/input.js` | Klavye/fare durumu, basma/bırakma olaylarını fizik adımına kadar saklama, odak kaybında giriş temizliği. |
+| `src/main.js` | Nesnelerin kurulumu, `title/playing/completed` durumları, oyun döngüsü, ses callback'leri, checkpoint, yeniden doğma ve sonuç ekranı. |
+| `src/player.js` | Hareket ve saldırı durumları, çift zıplama, duvar etkileşimi, dash, Bash, çarpışma ve saldırı hitbox'ları. |
+| `src/level.js` | Elle tanımlanmış parkur, bölge/palet verileri, platformlar, kristaller, pogo küreleri, checkpoint ve hedef; saldırı isabetlerinin çözümü. |
+| `src/renderer.js` | DPR uyumlu çizim, parallax/atmosfer, HUD, efektler ve karakter animasyonu. Varsayılan `USE_PROCEDURAL_SPIRIT = true`; karakterde IK ve Verlet zincirleri kullanılır. |
+| `src/camera.js` | Yumuşak takip, deadzone, önden bakış, zoom, sınırlar ve ekran sarsıntısı; ekran/dünya koordinat dönüşümü. |
+| `src/particles.js` | Parçacıklar, halkalar, toz ve hareket izleri. |
+| `src/audio.js` | Prosedürel müzik, ambiyans ve efektler; dört bölge paleti, bullet-time filtresi, ses açma/kapatma. Ses ilk kullanıcı etkileşiminde başlatılır. |
+| `assets/player/` | Alternatif sprite çizimi için `idle.png`, `run.png`, `jump.png`; `_backup/` içindeki mevcut görsel yedekleri de sürümlenir. |
+| `GDD.md` | İlk prototipin tasarım belgesi. Güncel mekanikler ve parkur için kaynak kodu esas alın. |
+
+## Döngü ve veri akışı
+
+- `requestAnimationFrame` ile çizim yapılır. Fizik accumulator üzerinden sabit `1/120 s` adımla ilerler; kare süresi `0.05 s` ile sınırlanır.
+- Girişlerin tek seferlik bayrakları fizik tarafından işlendiğinde tüketilir. Bu davranışı yüksek yenileme hızında ve yavaş zamanda koruyun.
+- Bash nişanı gerçek zamanla, simülasyon Bash sırasında `0.08x` hızla ilerler. Hit-stop ve yeniden doğma geçişleri `main.js` tarafından yönetilir.
+- Oyuncu çarpışması X/Y eksenlerinde ayrı AABB çözümü, köşe toleransı ve zemin yoklaması kullanır. Kristaller kırılana kadar katıdır.
+- `main.js` içindeki callback'ler hareket/saldırı olaylarını ses ve efektlere bağlar; `level.checkAttackHits` saldırıların kristal/pogo hedeflerine isabetini işler.
+- Düşme sayısı ve koşu süresi sonuç ekranına taşınır. En iyi süre `localStorage` içindeki `aether_leap_best_time` anahtarında saklanır; depolama hataları tolere edilir.
+
+## Güncel mekanikler ve kontroller
+
+| Eylem | Giriş / davranış |
+| --- | --- |
+| Hareket | `A/D` veya sol/sağ ok. Sürekli koşuda yaklaşık `0.6 s` sonra dört ayaklı koşu animasyonuna geçilir. |
+| Zıplama | `Space`, `W` veya yukarı ok; erken bırakma yüksekliği kısaltır. Havada ikinci zıplama vardır. Coyote time ve jump buffer `120 ms`. |
+| Duvar | Duvara tutunma/kayma ve zıplamayla karşı yöne sekme; sekme sonrası hava kontrolü kademeli geri gelir. |
+| Dash | `Shift`; kısa yatay atılım. Yere basma ve uygun hava etkileşimleri dash hakkını yeniler. |
+| Hafif saldırı | `J`, `X` veya sol tık; yerde üçlü kombo, havada kesik. Koşu ve dash durumları uppercut/dash-strike saldırılarını seçebilir. |
+| Pogo | Havada aşağı (`S`/aşağı ok) + saldırı; pogo çekirdeklerinden veya uygun hedeflerden sekme, dash ve çift zıplamayı yeniler. |
+| Dönen saldırı | Hafif saldırıyı basılı tutup şarj ederek bırakma (`spin`). |
+| Ağır saldırı | `K` veya sağ tık basılı tutup bırakma (`heavy`); ağır mühürleri kırmak için kullanılır. |
+| Bash | Uygun küre yakınında `E` veya sol tık basılı tutma; fare/WASD/oklarla nişan, bırakınca fırlatma. Sol tık, uygun Bash hedefi yokken saldırı işlevi görür. |
+| Yeniden başlatma | `R` tüm parkuru sıfırlar; bitiş ekranındaki düğme de yeni koşu başlatır. |
+| Ses / başlatma | `M` veya ses düğmesi; başlık ekranında `Enter`, `Space` veya BAŞLA. |
+
+Aktif parkur sırası: Uyanış Pisti → Pogo Uçurumu → Pençe Kulesi → Mühür Odası → Zincirleme Sınav → Zirve Sunakı. Altı bölge dört görsel/ses paletine eşlenir. Parkurda 14 kristal (ince engeller ve ağır mühürler), 6 pogo çekirdeği, başlangıç dahil 7 checkpoint ve bitişte Ruh Ağacı vardır.
+
+Bash küreleri, yukarı hava akımları, dikenler, zıplatıcı sporlar ve çöken platformlar için kod desteği bulunur; mevcut bölüm tanımları bunları yerleştirmez (`orbDefs`, `updrafts`, `thorns`, `sporeDefs` boş; platformlarda `crumble` tanımı yok). Bu özellikleri mevcut parkurda aktifmiş gibi belgelemeyin.
+
+## Değişiklik ve doğrulama
+
+- Mevcut IIFE/prototype ve iki boşluk girinti stilini izleyin. Ayarları mümkün olduğunca `config.js`, parkur verilerini `level.js` içinde tutun.
+- Simülasyon ile çizimin sorumluluklarını koruyun; görsel karakterin boyutu ile fizik hitbox'ını karıştırmayın.
+- Kaynak/görsel yolları göreli kalmalı. Mevcut `?v=` sorguları önbellek sürümleridir; değişiklik sonrası eski önbelleği dikkate alın.
+- Hızlı sözdizimi kontrolü: PowerShell'de `Get-ChildItem src/*.js | ForEach-Object { node --check $_.FullName }` (Node.js varsa; oyunun çalışma bağımlılığı değildir).
+- Davranış değişikliklerinde tarayıcı konsolunu kontrol edin; başlatma, hareket/çift zıplama, duvar sekmesi, dash, kombo/şarj saldırıları, pogo, kristal/mühür kırma, checkpoint sonrası düşme, `R`, bitiş/rekor, ses ve pencere boyutlandırmayı ilgili kapsamda deneyin.
+- Bash veya diğer pasif mekanikleri değiştirirken bunları kullanan geçici bir bölümle ayrıca doğrulayın. Statik sunum ve doğrudan dosyadan açılma uyumluluğunu koruyun.

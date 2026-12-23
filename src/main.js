@@ -1,0 +1,459 @@
+(function () {
+  window.Game = window.Game || {};
+
+  var BEST_TIME_KEY = 'aether_leap_best_time';
+
+  function formatTime(sec) {
+    var mins = Math.floor(sec / 60);
+    var rem = sec - mins * 60;
+    var whole = Math.floor(rem);
+    var ms = Math.floor((rem - whole) * 100);
+    return (
+      (mins < 10 ? '0' : '') +
+      mins +
+      ':' +
+      (whole < 10 ? '0' : '') +
+      whole +
+      '.' +
+      (ms < 10 ? '0' : '') +
+      ms
+    );
+  }
+
+  function loadBestTime() {
+    try {
+      var raw = localStorage.getItem(BEST_TIME_KEY);
+      if (!raw) return null;
+      var val = parseFloat(raw);
+      return isFinite(val) && val > 0 ? val : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveBestTime(val) {
+    try {
+      localStorage.setItem(BEST_TIME_KEY, String(val));
+    } catch (e) {}
+  }
+
+  function start() {
+    var cfg = window.Game.Config;
+    var canvas = document.getElementById('gameCanvas');
+
+    var input = new window.Game.Input(canvas);
+    var audio = new window.Game.AudioEngine();
+    var particles = new window.Game.Particles();
+    var camera = new window.Game.Camera();
+    var level = new window.Game.Level();
+    var player = new window.Game.Player(level.spawn.x, level.spawn.y);
+    var renderer = new window.Game.Renderer(canvas);
+
+    // UI elements
+    var titleOverlay = document.getElementById('titleOverlay');
+    var endOverlay = document.getElementById('endOverlay');
+    var startBtn = document.getElementById('startBtn');
+    var restartBtn = document.getElementById('restartBtn');
+    var muteBtn = document.getElementById('muteBtn');
+    var muteIconOn = document.getElementById('muteIconOn');
+    var muteIconOff = document.getElementById('muteIconOff');
+    var endTimeEl = document.getElementById('endTime');
+    var endFallsEl = document.getElementById('endFalls');
+    var endBestEl = document.getElementById('endBest');
+    var endCrystalsEl = document.getElementById('endCrystals');
+    var newRecordBadge = document.getElementById('newRecordBadge');
+
+    camera.setViewport(renderer.width, renderer.height);
+    camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
+
+    var state = {
+      mode: 'title', // 'title' | 'playing' | 'completed'
+      level: level,
+      player: player,
+      camera: camera,
+      particles: particles,
+      time: 0,
+      runTime: 0,
+      finishTime: 0,
+      falls: 0,
+      bestTime: loadBestTime(),
+      completed: false,
+      fadeAlpha: 0
+    };
+
+    var hitstopTimer = 0;
+    var respawnState = 'none'; // 'none' | 'fadeOut' | 'fadeIn'
+    var respawnTimer = 0;
+    var accumulator = 0;
+    var currentBiome = -1;
+    var lastTime = performance.now();
+
+    var callbacks = {
+      onHitstop: function (duration) {
+        hitstopTimer = Math.max(hitstopTimer, duration);
+      },
+      onJump: function (isWall) {
+        audio.playJump(isWall);
+      },
+      onStep: function () {
+        audio.playStep();
+      },
+      onLand: function (impact) {
+        audio.playLand(impact);
+      },
+      onDash: function () {
+        audio.playDash();
+      },
+      onBashRelease: function (comboIndex) {
+        audio.playBashRelease(comboIndex);
+      },
+      onCrumbleStart: function () {
+        audio.playCrumbleStart();
+      },
+      onCrumbleBreak: function () {
+        audio.playCrumbleBreak();
+      },
+      onBounceSpore: function () {
+        audio.playBounceSpore();
+      },
+      onAttack: function (kind) {
+        audio.playAttack(kind);
+      },
+      onChargeReady: function (isHeavy) {
+        audio.playChargeReady(isHeavy);
+      },
+      onAttackHit: function (hitbox, attackType) {
+        player.onAttackHit(hitbox, attackType, camera, particles, callbacks);
+      },
+      onCrystalBreak: function (isHeavy) {
+        audio.playCrystalBreak(isHeavy);
+      },
+      onSealDeflect: function () {
+        audio.playSealDeflect();
+      },
+      onPogoOrb: function () {
+        audio.playPogoOrb();
+      }
+    };
+
+    function syncMuteUi() {
+      var muted = audio.isMuted();
+      muteBtn.classList.toggle('muted', muted);
+      muteIconOn.style.display = muted ? 'none' : 'block';
+      muteIconOff.style.display = muted ? 'block' : 'none';
+    }
+
+    function unlockAudio() {
+      audio.unlock();
+    }
+
+    function resetCourse() {
+      level.reset();
+      player.reset(level.spawn.x, level.spawn.y);
+      particles.clear();
+      camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
+      state.runTime = 0;
+      state.finishTime = 0;
+      state.falls = 0;
+      state.completed = false;
+      state.fadeAlpha = 0;
+      respawnState = 'none';
+      respawnTimer = 0;
+      hitstopTimer = 0;
+      accumulator = 0;
+      audio.setBulletTime(false);
+      audio.setWallSliding(false);
+      audio.setUpdraft(false);
+      currentBiome = 0;
+      audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
+      renderer.showBiomeBanner(level.biomes[0].name, level.biomes[0].sub);
+      endOverlay.classList.add('hidden');
+      input.consumeStepFlags();
+    }
+
+    function beginPlay() {
+      unlockAudio();
+      audio.playStartChime();
+      if (state.mode === 'title') {
+        titleOverlay.classList.add('hidden');
+        state.mode = 'playing';
+        resetCourse();
+      } else {
+        state.mode = 'playing';
+        resetCourse();
+      }
+    }
+
+    function respawnAtCheckpoint() {
+      var cp = level.activeCheckpoint;
+      player.reset(cp.x, cp.y);
+      level.resetOrbs();
+      particles.clear();
+      camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
+      hitstopTimer = 0;
+      accumulator = 0;
+      audio.setBulletTime(false);
+      audio.setWallSliding(false);
+      audio.setUpdraft(false);
+    }
+
+    function checkCheckpointsAndGoal() {
+      var pc = player.getCenter();
+      var i;
+
+      // Checkpoints
+      for (i = 0; i < level.checkpoints.length; i++) {
+        var cp = level.checkpoints[i];
+        if (!cp.active) {
+          var dx = pc.x - cp.x;
+          var dy = pc.y - (cp.y - 26);
+          if (Math.abs(dx) < 34 && Math.abs(dy) < 52) {
+            cp.active = true;
+            cp.pulse = 1;
+            level.activeCheckpoint = { x: cp.x - player.w * 0.5, y: cp.y - player.h };
+            particles.spawnRing(cp.x, cp.y - 52, 8, 54, 0.35, cfg.COLORS.checkpointOn, 2.5);
+            particles.spawnBurst(cp.x, cp.y - 52, 12, 60, 190, '#7cf7ff', 2, 3.5, 0.25, 0.45);
+            audio.playCheckpoint();
+          }
+        }
+      }
+
+      // Goal beacon (Spirit Tree)
+      if (!state.completed) {
+        var g = level.goal;
+        if (
+          player.x + player.w > g.x &&
+          player.x < g.x + g.w &&
+          player.y + player.h > g.y &&
+          player.y < g.y + g.h
+        ) {
+          state.completed = true;
+          state.mode = 'completed';
+          state.finishTime = state.runTime;
+          audio.setBulletTime(false);
+          audio.setWallSliding(false);
+          audio.playGoal();
+
+          var isNewRecord = false;
+          if (state.bestTime === null || state.finishTime < state.bestTime) {
+            state.bestTime = state.finishTime;
+            saveBestTime(state.bestTime);
+            isNewRecord = true;
+          }
+
+          var gx = g.x + g.w * 0.5;
+          var gy = g.y + g.h * 0.5;
+          particles.spawnRing(gx, gy, 16, 155, 0.65, cfg.COLORS.goal, 4);
+          particles.spawnRing(gx, gy, 8, 95, 0.45, '#ffcf7a', 2.5);
+          particles.spawnBurst(gx, gy, 36, 140, 420, '#88ffe4', 2.5, 5.5, 0.45, 0.95);
+          camera.shake(6.5, 0.24);
+
+          endTimeEl.textContent = formatTime(state.finishTime);
+          endFallsEl.textContent = String(state.falls);
+          endBestEl.textContent = state.bestTime !== null ? formatTime(state.bestTime) : '—';
+          if (endCrystalsEl) {
+            endCrystalsEl.textContent = level.crystalsBroken + '/' + level.totalCrystals;
+          }
+          newRecordBadge.classList.toggle('hidden', !isNewRecord);
+          endOverlay.classList.remove('hidden');
+        }
+      }
+    }
+
+    // Event bindings
+    syncMuteUi();
+    startBtn.addEventListener('click', beginPlay);
+    restartBtn.addEventListener('click', beginPlay);
+    muteBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      unlockAudio();
+      audio.toggleMute();
+      syncMuteUi();
+    });
+
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', function (e) {
+      unlockAudio();
+      if (e.code === 'KeyM' && !e.repeat) {
+        audio.toggleMute();
+        syncMuteUi();
+      }
+      if (state.mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        beginPlay();
+      }
+    });
+
+    window.addEventListener('resize', function () {
+      renderer.resize();
+      camera.setViewport(renderer.width, renderer.height);
+    });
+
+    function frame(now) {
+      var rawDt = (now - lastTime) / 1000;
+      lastTime = now;
+      if (rawDt < 0) rawDt = 0;
+      if (rawDt > cfg.MAX_FRAME_DT) rawDt = cfg.MAX_FRAME_DT;
+
+      // Live title screen: ambient cavern, glowing spores, breathing rays, waving cape
+      if (state.mode === 'title') {
+        state.time += rawDt;
+        level.update(rawDt, state.time, particles);
+        particles.update(rawDt);
+        var idleX = player.x + player.w * 0.5 + 115 + Math.sin(state.time * 0.35) * 20;
+        var idleY = player.y + player.h * 0.5 - 40 + Math.cos(state.time * 0.28) * 8;
+        camera.update(rawDt, idleX, idleY, { freeTarget: true, targetZoom: camera.baseZoom });
+        input.consumeStepFlags();
+        input.resetPressed = false;
+        renderer.render(state);
+        requestAnimationFrame(frame);
+        return;
+      }
+
+      // Instant full course reset
+      if (input.resetPressed) {
+        input.resetPressed = false;
+        state.mode = 'playing';
+        resetCourse();
+      }
+
+      // Completed screen: keep particles, tree, and cape alive calmly
+      if (state.mode === 'completed') {
+        state.time += rawDt;
+        level.update(rawDt, state.time, particles);
+        particles.update(rawDt);
+        var gc = level.goal;
+        camera.update(rawDt, gc.x + gc.w * 0.5, gc.y + gc.h * 0.45 - 24, {
+          freeTarget: true,
+          targetZoom: camera.baseZoom * 0.92
+        });
+        input.consumeStepFlags();
+        renderer.render(state);
+        requestAnimationFrame(frame);
+        return;
+      }
+
+      // Respawn fade-out / fade-in state machine
+      if (respawnState === 'fadeOut') {
+        respawnTimer += rawDt;
+        state.fadeAlpha = Math.min(1, respawnTimer / cfg.RESPAWN_FADE_OUT);
+        if (respawnTimer >= cfg.RESPAWN_FADE_OUT) {
+          respawnAtCheckpoint();
+          respawnState = 'fadeIn';
+          respawnTimer = 0;
+        }
+        input.consumeStepFlags();
+        renderer.render(state);
+        requestAnimationFrame(frame);
+        return;
+      }
+
+      if (respawnState === 'fadeIn') {
+        respawnTimer += rawDt;
+        state.fadeAlpha = Math.max(0, 1 - respawnTimer / cfg.RESPAWN_FADE_IN);
+        if (respawnTimer >= cfg.RESPAWN_FADE_IN) {
+          state.fadeAlpha = 0;
+          respawnState = 'none';
+          respawnTimer = 0;
+        }
+      }
+
+      // Hit-stop micro-freeze (real time)
+      if (hitstopTimer > 0) {
+        hitstopTimer -= rawDt;
+        if (hitstopTimer < 0) hitstopTimer = 0;
+        var hpc = player.getCenter();
+        camera.update(rawDt, hpc.x, hpc.y, {
+          vx: player.vx,
+          vy: player.vy,
+          onGround: player.onGround
+        });
+        renderer.render(state);
+        requestAnimationFrame(frame);
+        return;
+      }
+
+      // Bash input & aiming always respond in real time (even during 0.08x bullet-time)
+      player.updateBashControls(rawDt, input, level, camera, particles, callbacks);
+      audio.setBulletTime(player.bashing);
+
+      var timeScale = player.bashing ? cfg.BASH_TIME_SCALE : 1;
+      var scaledDt = rawDt * timeScale;
+
+      if (!state.completed) {
+        state.runTime += rawDt;
+      }
+
+      // Fixed-timestep simulation
+      accumulator += scaledDt;
+      var stepped = false;
+      while (accumulator >= cfg.FIXED_DT) {
+        state.time += cfg.FIXED_DT;
+        level.update(cfg.FIXED_DT, state.time, particles, callbacks);
+        player.updatePhysics(cfg.FIXED_DT, input, level, camera, particles, callbacks);
+        level.checkAttackHits(player, camera, particles, callbacks);
+        particles.update(cfg.FIXED_DT);
+        checkCheckpointsAndGoal();
+
+        // Consume latched edge inputs once processed by a physics step
+        input.consumeStepFlags();
+        stepped = true;
+        accumulator -= cfg.FIXED_DT;
+      }
+
+      audio.setWallSliding(player.wallSliding && !player.bashing);
+      audio.setUpdraft(player.inUpdraft && !player.bashing);
+
+      // Zone / Biome detection -> smooth 4-palette audio crossfade + 6-zone banner
+      var bIdx = level.getBiomeIndex(player.x + player.w * 0.5);
+      if (bIdx !== currentBiome) {
+        currentBiome = bIdx;
+        audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
+        var bInfo = level.biomes[bIdx];
+        if (bInfo) {
+          renderer.showBiomeBanner(bInfo.name, bInfo.sub);
+        }
+      }
+
+      // Ensure edge inputs don't linger during very slow 0.08x bullet-time frames
+      if (!stepped && player.bashing) {
+        input.bashPressed = false;
+        input.bashReleased = false;
+        input.mouseMoved = false;
+      }
+
+      // Trigger 0.25s fade respawn on falling into abyss OR touching thorny brambles
+      if (respawnState === 'none' && (player.y > level.killY || player.hitHazard)) {
+        player.bashing = false;
+        player.bashOrb = null;
+        player.hitHazard = false;
+        state.falls++;
+        audio.setBulletTime(false);
+        audio.setWallSliding(false);
+        audio.setUpdraft(false);
+        audio.playRespawn();
+        respawnState = 'fadeOut';
+        respawnTimer = 0;
+      }
+
+      // Cinematic deadzone camera with hysteresis look-ahead, ground snapping & gentle zoom
+      var pc = player.getCenter();
+      var gx = level.goal.x + level.goal.w * 0.5;
+      var gy = level.goal.y + level.goal.h * 0.5;
+      var goalDist = Math.hypot(gx - pc.x, gy - pc.y);
+      camera.update(rawDt, pc.x, pc.y, {
+        vx: player.vx,
+        vy: player.vy,
+        onGround: player.onGround,
+        goalDist: goalDist
+      });
+
+      renderer.render(state);
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('DOMContentLoaded', start);
+})();
