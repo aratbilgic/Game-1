@@ -83,62 +83,74 @@
 
   AudioEngine.prototype.unlock = function () {
     var AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return false;
+    if (!AudioCtx || this._audioFailed) return false;
 
     if (!this.initialized) {
       try {
         this.ctx = new AudioCtx();
+        this._initAudioGraph();
       } catch (e) {
+        this._audioFailed = true;
+        this.initialized = false;
+        if (this.ctx && this.ctx.close) {
+          try { Promise.resolve(this.ctx.close()).catch(function () {}); } catch (ignored) {}
+        }
+        this.ctx = null;
+        console.warn('[Aether Leap] Ses başlatılamadı, oyun sessiz devam ediyor.', e);
         return false;
       }
-      this.initialized = true;
-
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime);
-      this.masterGain.connect(this.ctx.destination);
-
-      // Separate Music Bus & SFX Bus for clean balance + Bullet-Time low-pass dive
-      this.musicFilter = this.ctx.createBiquadFilter();
-      this.musicFilter.type = 'lowpass';
-      this.musicFilter.frequency.setValueAtTime(2400, this.ctx.currentTime);
-      this.musicFilter.Q.setValueAtTime(0.6, this.ctx.currentTime);
-
-      this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.setValueAtTime(0.58, this.ctx.currentTime);
-      this.musicBus.connect(this.musicFilter);
-      this.musicFilter.connect(this.masterGain);
-
-      this.sfxBus = this.ctx.createGain();
-      this.sfxBus.gain.setValueAtTime(0.92, this.ctx.currentTime);
-      var compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.value = -12;
-      compressor.knee.value = 8;
-      compressor.ratio.value = 5;
-      compressor.attack.value = 0.004;
-      compressor.release.value = 0.12;
-      this.sfxBus.connect(compressor);
-      compressor.connect(this.masterGain);
-
-      this.pinkBuffer = this._createNoiseBuffer(3.0, 'pink');
-      this.brownBuffer = this._createNoiseBuffer(3.0, 'brown');
-
-      this._initReverbBus();
-      this._startAmbient();
-      this._initLoops();
-      this._scheduleWaterDrip();
-      this._selectTheme(this._biome);
     }
-
-    // ALWAYS call resume() when suspended (fixes Chromium/WebView initial suspended AudioContext!)
-    if (this.ctx && this.ctx.state !== 'running') {
-      try {
-        var p = this.ctx.resume();
-        if (p && typeof p.catch === 'function') {
-          p.catch(function () {});
-        }
-      } catch (e) {}
-    }
+    if (this.ctx.state !== 'running') this.setSuspended(false);
     return true;
+  };
+
+  AudioEngine.prototype.setSuspended = function (paused) {
+    if (!this.ctx || this.ctx.state === 'closed') return;
+    try {
+      var pending = paused ? this.ctx.suspend() : this.ctx.resume();
+      if (pending && pending.catch) pending.catch(function () {});
+    } catch (e) {
+      // Audio policies may reject a transition. Retry on the next gesture.
+    }
+  };
+
+  AudioEngine.prototype._initAudioGraph = function () {
+    this.initialized = true;
+
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime);
+    this.masterGain.connect(this.ctx.destination);
+
+    // Separate Music Bus & SFX Bus for clean balance + Bullet-Time low-pass dive
+    this.musicFilter = this.ctx.createBiquadFilter();
+    this.musicFilter.type = 'lowpass';
+    this.musicFilter.frequency.setValueAtTime(2400, this.ctx.currentTime);
+    this.musicFilter.Q.setValueAtTime(0.6, this.ctx.currentTime);
+
+    this.musicBus = this.ctx.createGain();
+    this.musicBus.gain.setValueAtTime(0.58, this.ctx.currentTime);
+    this.musicBus.connect(this.musicFilter);
+    this.musicFilter.connect(this.masterGain);
+
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.gain.setValueAtTime(0.92, this.ctx.currentTime);
+    var compressor = this.ctx.createDynamicsCompressor();
+    compressor.threshold.value = -12;
+    compressor.knee.value = 8;
+    compressor.ratio.value = 5;
+    compressor.attack.value = 0.004;
+    compressor.release.value = 0.12;
+    this.sfxBus.connect(compressor);
+    compressor.connect(this.masterGain);
+
+    this.pinkBuffer = this._createNoiseBuffer(3.0, 'pink');
+    this.brownBuffer = this._createNoiseBuffer(3.0, 'brown');
+
+    this._initReverbBus();
+    this._startAmbient();
+    this._initLoops();
+    this._scheduleWaterDrip();
+    this._selectTheme(this._biome);
   };
 
   AudioEngine.prototype.isMuted = function () {

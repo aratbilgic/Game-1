@@ -74,6 +74,11 @@ Parkurda iki Bash küresi, yukarı hava akımı, dikenler, zıplatıcı spor, ç
 - `src/renderer.js`, `assets/bg_far_cave.png` (X/Y 0.15/0.10) ve saydam `assets/bg_mid_silhouettes.png` (0.38/0.35) katmanlarını yatayda aynalayarak tekrarlar. Aralarında sis, oyun düzleminin arkasında sporlar ve ekran kenarlarında hafif karartma bulunur.
 - `assets/tex_stone_crystal.png`, platform ve duvarlarda dünya koordinatlarına sabit `createPattern` ile 0.4 ölçekte çizilir. Koyu kontur ve turkuaz üst kenar yürünebilir yüzeyleri belirginleştirir. Görseller hazır olana kadar veya yüklenemezse mevcut prosedürel çizimler kullanılır.
 
+## GitHub Pages
+
+- Yayın yolu `/Game-1/`. Kaynakları belgeye göre göreli tutun. JS veya CSS değiştiğinde `index.html` içindeki tüm script ve stil bağlantılarının ortak `?v=` değerini birlikte artırın.
+- Eksik ya da uyumsuz modüllerde başlangıç düğmesi yeniden yükleme sunar. Ses başlatılamazsa oyun sessiz sürer. Yerleşik diyalog desteği yoksa mola menüsü sayfa içinde açılır.
+
 ## Değişiklik ve doğrulama
 
 - Mevcut IIFE/prototype ve iki boşluk girinti stilini izleyin. Ayarları mümkün olduğunca `config.js`, parkur verilerini `level.js` içinde tutun.

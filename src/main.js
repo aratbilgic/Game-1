@@ -51,6 +51,18 @@
   }
 
   function start() {
+    var game = window.Game;
+    if (!game.Config || !game.Input || !game.AudioEngine || !game.AudioEngine.prototype.setSuspended ||
+        !game.Particles || !game.Camera ||
+        !game.Level || !game.Level.prototype.resetEncounters || !game.Player ||
+        !game.Player.prototype.extendChain || !game.Renderer || !document.getElementById('pauseMenu')) {
+      var retry = document.getElementById('startBtn');
+      if (retry) {
+        retry.textContent = 'Eksik veya eski dosya · Yeniden yükle';
+        retry.onclick = function () { window.location.reload(); };
+      }
+      return;
+    }
     var cfg = window.Game.Config;
     var canvas = document.getElementById('gameCanvas');
 
@@ -324,15 +336,23 @@
       input.consumeStepFlags();
       input.resetPressed = false;
       if (pauseMenu.open) {
-        pauseMenu.close();
+        if (pauseMenu.showModal) pauseMenu.close();
+        else {
+          pauseMenu.removeAttribute('open');
+          pauseMenu.open = false;
+        }
         lastTime = performance.now();
         runStartedAt += lastTime - pausedAt;
         pauseBtn.blur();
-        if (audio.ctx) audio.ctx.resume();
+        audio.setSuspended(false);
       } else {
         pausedAt = performance.now();
-        pauseMenu.showModal();
-        if (audio.ctx) audio.ctx.suspend();
+        if (pauseMenu.showModal) pauseMenu.showModal();
+        else {
+          pauseMenu.setAttribute('open', '');
+          pauseMenu.open = true;
+        }
+        audio.setSuspended(true);
       }
     }
 
@@ -348,7 +368,7 @@
     });
     pauseSound.addEventListener('change', function () {
       audio.toggleMute();
-      if (audio.ctx) audio.ctx.suspend();
+      audio.setSuspended(true);
       syncMuteUi();
     });
     document.getElementById('ghostToggle').addEventListener('change', function () {

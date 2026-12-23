@@ -48,6 +48,17 @@ body {
 
 #pauseBtn { right: 72px; color: #bafff5; font-size: 17px; }
 #pauseBtn[hidden] { display: none; }
+#pauseMenu:not([open]) { display: none; }
+#pauseMenu[open] {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: fit-content;
+  overflow: auto;
+  z-index: 100;
+}
 #pauseMenu {
   width: min(390px, 90vw);
   max-height: 90vh;
