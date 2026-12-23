@@ -1005,13 +1005,14 @@
     }
     if (particles) {
       var hx = targetHitbox
-        ? (targetHitbox.cx !== undefined ? targetHitbox.cx : targetHitbox.x + targetHitbox.w * 0.5)
+        ? (targetHitbox.cx !== undefined ? targetHitbox.cx : targetHitbox.x + (targetHitbox.w || 0) * 0.5)
         : (this.activeAttack ? this.activeAttack.cx : this.x + this.w * 0.5);
       var hy = targetHitbox
-        ? (targetHitbox.cy !== undefined ? targetHitbox.cy : targetHitbox.y + targetHitbox.h * 0.5)
+        ? (targetHitbox.cy !== undefined ? targetHitbox.cy : targetHitbox.y + (targetHitbox.h || 0) * 0.5)
         : (this.activeAttack ? this.activeAttack.cy : this.y + this.h * 0.5);
-      particles.spawnBurst(hx, hy, type === 'heavy' ? 16 : 9, 100, 320, '#d8ffff', 2.0, 4.2, 0.16, 0.34);
-      particles.spawnRing(hx, hy, 6, type === 'heavy' ? 64 : 38, 0.22, '#99fff9', 2.4);
+      particles.spawnBurst(hx, hy, type === 'heavy' ? 12 : 6, 95, 270, '#baf8ff', 1.3, 3.2, 0.12, 0.26);
+      particles.spawnRing(hx, hy, 6, type === 'heavy' ? 52 : 31, 0.18, '#36C9D4', 1.6);
+      if (callbacks && callbacks.onSpiritImpact) callbacks.onSpiritImpact(hx, hy, type);
     }
 
     if (type === 'pogo') {

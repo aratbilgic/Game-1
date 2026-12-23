@@ -55,6 +55,12 @@ Aktif parkur sırası: Uyanış Pisti → Pogo Uçurumu → Pençe Kulesi → M�
 
 Bash küreleri, yukarı hava akımları, dikenler, zıplatıcı sporlar ve çöken platformlar için kod desteği bulunur; mevcut bölüm tanımları bunları yerleştirmez (`orbDefs`, `updrafts`, `thorns`, `sporeDefs` boş; platformlarda `crumble` tanımı yok). Bu özellikleri mevcut parkurda aktifmiş gibi belgelemeyin.
 
+## Ruh karakteri ve vuruş tepkileri
+
+- `src/renderer.js` uzun kulaklı, koyu gözlü ruhu mavi-beyaz ışımayla çizer. Baş ve kulaklar birlikte eğilir. Kulak ve kuyruk hareketi kare süresine göre hesaplanır.
+- Turkuaz kesik yayı aktif vuruşla başlar. `src/player.js` ve `src/main.js` isabette altın kıvılcım, görsel geri tepme ve ayrı bir darbe sesi tetikler. Fizik ve hitbox değerleri korunur.
+- `src/audio.js` hareket ve saldırı efektlerini Web Audio ile sentezler. Efekt başına bekleme süresi ve kompresör kullanılır. Sekiz eşzamanlı efektin son iki yuvası isabetlere ayrılır.
+
 ## Müzik
 
 - `assets/audio/` içindeki temalar bölge paletine göre seçilir. Uyanış Pisti ve Pogo Uçurumu `Adventure11.wav`, Pençe Kulesi `Adventure4.wav`, Mühür Odası ve Zincirleme Sınav `Adventure6.wav`, Zirve Sunakı `Adventure10.wav`, bitiş ekranı `Adventure2.wav` kullanır.
@@ -62,7 +68,7 @@ Bash küreleri, yukarı hava akımları, dikenler, zıplatıcı sporlar ve çök
 
 ## Mağara görselleri
 
-- `src/renderer.js` (`index.html` içinde `?v=14`), `assets/bg_far_cave.png` (X/Y 0.15/0.10) ve saydam `assets/bg_mid_silhouettes.png` (0.38/0.35) katmanlarını yatayda aynalayarak tekrarlar. Aralarında sis, oyun düzleminin arkasında sporlar ve ekran kenarlarında hafif karartma bulunur.
+- `src/renderer.js`, `assets/bg_far_cave.png` (X/Y 0.15/0.10) ve saydam `assets/bg_mid_silhouettes.png` (0.38/0.35) katmanlarını yatayda aynalayarak tekrarlar. Aralarında sis, oyun düzleminin arkasında sporlar ve ekran kenarlarında hafif karartma bulunur.
 - `assets/tex_stone_crystal.png`, platform ve duvarlarda dünya koordinatlarına sabit `createPattern` ile 0.4 ölçekte çizilir. Koyu kontur ve turkuaz üst kenar yürünebilir yüzeyleri belirginleştirir. Görseller hazır olana kadar veya yüklenemezse mevcut prosedürel çizimler kullanılır.
 
 ## Değişiklik ve doğrulama

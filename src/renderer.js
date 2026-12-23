@@ -241,8 +241,8 @@
       blX: -6, blY: 0,   // back-near paw
       brX: -1, brY: 0,   // back-far paw
       // Verlet physics chains (world space)
-      earFront: [],      // 5 nodes
-      earBack: [],       // 5 nodes
+      earFront: [],      // 6 nodes
+      earBack: [],       // 6 nodes
       tail: [],          // 7 nodes
       // Procedural energy afterimages (Dash / Bash / Flip)
       ghosts: [],
@@ -732,13 +732,19 @@
     };
   };
 
+  Renderer.prototype._headPoint = function (x, y) {
+    var sp = this._spirit;
+    var c = Math.cos(sp.headTilt), s = Math.sin(sp.headTilt);
+    return this._spiritToWorld(sp.headX + x * c - y * s, sp.headY + x * s + y * c);
+  };
+
   Renderer.prototype._initSpiritChains = function (earF, earB, tailR, dirX, dirY) {
     var sp = this._spirit;
     var i;
     sp.earFront = [];
     sp.earBack = [];
     sp.tail = [];
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < 6; i++) {
       sp.earFront.push({ x: earF.x + dirX * i * 5.2, y: earF.y + dirY * i * 5.2, ox: earF.x + dirX * i * 5.2, oy: earF.y + dirY * i * 5.2 });
       sp.earBack.push({ x: earB.x + dirX * i * 4.8, y: earB.y + dirY * i * 4.8, ox: earB.x + dirX * i * 4.8, oy: earB.y + dirY * i * 4.8 });
     }
@@ -750,7 +756,11 @@
 
   // Real-time Verlet chain solver for ears and multi-segment spirit tail
   Renderer.prototype._stepVerletChain = function (nodes, rootX, rootY, segLen, gravY, windX, windY, dirX, dirY, stiffness, damping, dt) {
-    var vdt = Math.min(dt, 0.024);
+    // Previous displacement represents a velocity over the preceding render interval.
+    var vdt = Math.min(dt, 1 / 30);
+    var stepRatio = vdt / (nodes.lastDt || vdt);
+    nodes.lastDt = vdt;
+    damping = Math.pow(damping, 60 * vdt) * stepRatio;
     var dt2 = vdt * vdt;
     var i, iter;
     var n = nodes.length;
@@ -798,6 +808,23 @@
           b.y -= dy * diff * 0.65;
         }
       }
+    }
+
+    // Keep a moving ear from folding through the crown during a fast strike.
+    if (nodes === this._spirit.tail) return;
+    var length = Math.hypot(dirX, dirY) || 1;
+    var ux = dirX / length, uy = dirY / length;
+    for (i = 1; i < n; i++) {
+      var root = nodes[i - 1], tip = nodes[i];
+      var ex = tip.x - root.x, ey = tip.y - root.y;
+      var limit = i === 1 ? 0.68 : 0.32;
+      var turn = clamp(Math.atan2(ux * ey - uy * ex, ux * ex + uy * ey), -limit, limit);
+      var cos = Math.cos(turn), sin = Math.sin(turn);
+      var nx = ux * cos - uy * sin;
+      uy = ux * sin + uy * cos;
+      ux = nx;
+      tip.x = root.x + ux * segLen;
+      tip.y = root.y + uy * segLen;
     }
   };
 
@@ -968,7 +995,7 @@
     }
 
     // Detect newly triggered spirit slash / skill -> spawn VFX, whip ears/tail opposite, spray sparks
-    if (player.attackId !== sp.lastAttackId) {
+    if (player.activeAttack && player.attackId !== sp.lastAttackId) {
       sp.lastAttackId = player.attackId;
       var atkKind = player.attackKind || 'combo1';
       var atkDir = player.attackDir || player.facing;
@@ -977,8 +1004,10 @@
 
       // Opposite-direction Verlet whip impulse on ears & tail for full-body momentum!
       var whipPower = atkKind === 'heavy' ? 4.4 : atkKind === 'combo3' || atkKind === 'spin' ? 3.6 : 2.5;
-      var wxImp = (atkKind === 'heavy' ? atkDir : -atkDir) * whipPower;
-      var wyImp = atkKind === 'pogo' ? -whipPower * 0.85 : atkKind === 'uppercut' ? whipPower * 0.9 : -0.6;
+      // Verlet stores the prior step's displacement, not a per-second velocity.
+      var impulseScale = 60 * (sp.earFront.lastDt || dt);
+      var wxImp = -atkDir * whipPower * impulseScale * 0.58;
+      var wyImp = (atkKind === 'pogo' ? -whipPower * 0.65 : atkKind === 'uppercut' ? whipPower * 0.55 : -0.6) * impulseScale;
       var wi;
       for (wi = 1; wi < sp.earFront.length; wi++) {
         sp.earFront[wi].ox -= wxImp * (wi / sp.earFront.length);
@@ -1058,7 +1087,7 @@
       sp.vsy = 0;
 
       // Directional neon spark burst
-      var sparkCount = atkKind === 'heavy' ? 18 : atkKind === 'combo3' || atkKind === 'spin' ? 14 : 9;
+      var sparkCount = atkKind === 'heavy' ? 8 : atkKind === 'combo3' || atkKind === 'spin' ? 6 : 3;
       for (i = 0; i < sparkCount; i++) {
         var spreadAng =
           atkKind === 'spin'
@@ -1213,6 +1242,10 @@
       var slT = clamp(player.vy / 135, 0, 1);
       targetSx = 1 + slT * 0.09;
       targetSy = 1 - slT * 0.04;
+    } else if (sp.state === 'jump' || sp.state === 'fall' || sp.state === 'apex') {
+      var lift = clamp(-player.vy / 680, -1, 1);
+      targetSy = 0.98 + Math.max(0, lift) * 0.15 - Math.min(0, lift) * 0.06;
+      targetSx = 1.02 - lift * 0.09;
     }
 
     var kSpring = 360;
@@ -1224,14 +1257,14 @@
 
     // 5. Anchor, Mirror & Body Rotation (Ground / Air / Wall / Dash / Bash)
     if (clinging) sp.wallSide = player.wallDir;
-    var wbRate = clinging ? 24 : 18;
+    var wbRate = clinging ? 36 : 42;
     sp.wallBlend += ((clinging ? 1 : 0) - sp.wallBlend) * (1 - Math.exp(-wbRate * dt));
     if (sp.wallBlend < 0.003) sp.wallBlend = 0;
     var wb = sp.wallBlend;
 
     var flipTarget = wb > 0.3 ? sp.wallSide : (player.attackActive ? player.attackDir : player.facing);
-    sp.flipX += (flipTarget - sp.flipX) * (1 - Math.exp(-32 * dt));
-    if (Math.abs(flipTarget - sp.flipX) < 0.02) sp.flipX = flipTarget;
+    // Mirror immediately; interpolating through zero collapses the silhouette.
+    sp.flipX = flipTarget || sp.flipX;
 
     var groundAx = player.x + player.w * 0.5;
     var groundAy = player.y + player.h;
@@ -1286,7 +1319,7 @@
     var angDiff = targetBodyAngle - sp.bodyAngle;
     while (angDiff > Math.PI) angDiff -= Math.PI * 2;
     while (angDiff < -Math.PI) angDiff += Math.PI * 2;
-    sp.bodyAngle += angDiff * (1 - Math.exp(-22 * dt));
+    sp.bodyAngle += angDiff * (1 - Math.exp(-(wb > 0 || sp.state === 'flip' ? 42 : 27) * dt));
 
     // 6. Compute Local Skeleton & 4-Paw IK Targets per State
     var breath = Math.sin(this._realTime * 3.1);
@@ -1315,13 +1348,10 @@
       tFlX = 9.5;  tFlY = -8.0 + hcPulse;
       tFrX = -6.5; tFrY = -12.0 - hcPulse;
     } else if (sp.state === 'attack') {
-      // FULL-BODY DYNAMIC STRIKES: Anticipation (0..0.17) -> Explosive Smear (0.17..0.48) -> Crisp Recovery
+      // Coil until the first active frame, then release and settle.
       var ap = clamp(player.attackTimer / Math.max(0.01, player.attackDuration), 0, 1);
-      var sw = ap < 0.17
-        ? -0.24 * Math.sin((ap / 0.17) * Math.PI * 0.5)
-        : ap < 0.48
-          ? lerp(-0.24, 1.0, 1 - Math.pow(1 - (ap - 0.17) / 0.31, 3))
-          : lerp(1.0, 0.85, (ap - 0.48) / 0.52);
+      var winding = player.attackId !== sp.lastAttackId;
+      var sw = winding ? -0.34 : 1 - 0.8 * Math.pow(Math.max(0, (ap - 0.44) / 0.56), 2);
       var follow = Math.sin(ap * Math.PI);
       var kind = player.attackKind;
 
@@ -1477,12 +1507,12 @@
       var qb = sp.quadBlend;
 
       // --- A) Energetic Forward-Leaning Athletic 2-Legged Run (quadBlend = 0) ---
-      var walkBob = Math.abs(Math.sin(rp)) * 2.4;
+      var walkBob = (1 - Math.cos(2 * rp)) * 1.1;
       var bHipX = -2.0;
       var bHipY = -14.6 - walkBob * 0.5;
       var bChestX = 3.4;
       var bChestY = -23.0 - walkBob;
-      var bHeadX = 6.8;
+      var bHeadX = 5.8 + speedRatio * 1.8;
       var bHeadY = -31.8 - walkBob;
       var bArch = 1.6;
 
@@ -1747,7 +1777,7 @@
       tHeadX = 2.6 + weightShift * 0.45;
       tHeadY = -33.8 + breath * 1.25;
       tArch = 1.6 + breath * 0.5; // gentle S-curve
-      tHeadTilt = breath * 0.038;
+      tHeadTilt = breath * 0.055 + weightShift * 0.035;
 
       // Free hanging/poised arms swaying lightly with breath; 2 hind legs planted firmly on ground
       tFlX = 7.4 + weightShift * 0.7; tFlY = -13.8 + breath * 1.2;
@@ -1756,11 +1786,18 @@
       tBrX = 3.4;                      tBrY = 0;
     }
 
-    var poseBlend = sp.state === 'attack'
-      ? 1 - Math.exp(-38 * dt)
-      : sp.state === 'run' || sp.state === 'wallClimb'
-        ? 1 - Math.exp(-30 * dt)
-        : 1 - Math.exp(-19 * dt);
+    if (sp.impact) {
+      sp.impact.age += dt;
+      if (sp.impact.age > 0.14) sp.impact = null;
+    }
+    var recoil = sp.recoil || 0;
+    tChestX -= recoil * 2.6;
+    tHeadX -= recoil * 3.8;
+    tHeadTilt -= recoil * 0.10;
+    sp.recoil = recoil * Math.exp(-24 * dt);
+    var poseRate = sp.state === 'attack' || sp.state === 'dash' || sp.state === 'bashLaunch'
+      ? 64 : clinging || sp.state === 'flip' ? 46 : sp.state === 'idle' ? 19 : 32;
+    var poseBlend = 1 - Math.exp(-poseRate * dt);
     sp.hipX += (tHipX - sp.hipX) * poseBlend;
     sp.hipY += (tHipY - sp.hipY) * poseBlend;
     sp.chestX += (tChestX - sp.chestX) * poseBlend;
@@ -1844,8 +1881,8 @@
     }
 
     // 9. Update Verlet Ears (2 long spirit ears) & Multi-Segment Tail (7 nodes)
-    var earFRoot = this._spiritToWorld(sp.headX - 2.5, sp.headY - 6.5);
-    var earBRoot = this._spiritToWorld(sp.headX + 0.8, sp.headY - 7.0);
+    var earFRoot = this._headPoint(-3.2, -5.4);
+    var earBRoot = this._headPoint(1.1, -6.1);
     var tailRoot = this._spiritToWorld(sp.hipX - 4.5, sp.hipY - 0.5);
 
     var facingSign = sp.flipX >= 0 ? 1 : -1;
@@ -1919,8 +1956,10 @@
 
     var earWindX = breezeX - player.vx * 0.52;
     var earWindY = breezeY + updraftY + fallLiftY - player.vy * 0.28;
+    if (sp.state === 'attack') earStiff *= 1.65;
     this._stepVerletChain(sp.earFront, earFRoot.x, earFRoot.y, 5.2, earGrav, earWindX, earWindY, earDirX, earDirY, earStiff, 0.84, dt);
-    this._stepVerletChain(sp.earBack, earBRoot.x, earBRoot.y, 4.7, earGrav, earWindX * 0.9, earWindY * 0.9, earDirX * 0.95 - facingSign * 0.12, earDirY - 0.12, earStiff * 0.92, 0.83, dt);
+    var earSpread = sp.state === 'idle' || sp.state === 'apex' ? 0.36 : 0.09;
+    this._stepVerletChain(sp.earBack, earBRoot.x, earBRoot.y, 4.8, earGrav, earWindX * 0.9, earWindY * 0.9, earDirX + facingSign * earSpread, earDirY - 0.15, earStiff * 0.92, 0.83, dt);
 
     // Tail desired world direction (7 Verlet nodes)
     var tailDirX, tailDirY, tailStiff, tailGrav;
@@ -1959,13 +1998,13 @@
     } else {
       // Idle graceful S-curve float
       tailDirX = -facingSign * 0.84;
-      tailDirY = -0.52 + Math.sin(this._realTime * 3.0) * 0.28;
+      tailDirY = -0.48 + Math.sin(this._realTime * 2.35) * 0.36;
       tailStiff = 380;
       tailGrav = 75;
     }
 
     var tailWaveX = Math.sin(this._realTime * 5.2) * (sp.state === 'idle' ? 70 : 40);
-    var tailWaveY = Math.cos(this._realTime * 4.4) * (sp.state === 'idle' ? 55 : 32);
+    var tailWaveY = Math.cos(this._realTime * 3.1 - 0.8) * (sp.state === 'idle' ? 68 : 32);
     var tailWindX = breezeX + tailWaveX - player.vx * 0.58;
     var tailWindY = breezeY + tailWaveY + updraftY + fallLiftY - player.vy * 0.34;
     this._stepVerletChain(sp.tail, tailRoot.x, tailRoot.y, 5.4, tailGrav, tailWindX, tailWindY, tailDirX, tailDirY, tailStiff, 0.85, dt);
@@ -2197,6 +2236,11 @@
     ctx.fill();
   };
 
+  Renderer.prototype.showImpact = function (x, y, type) {
+    this._spirit.impact = { x: x, y: y, age: 0, size: type === 'heavy' ? 29 : 19 };
+    this._spirit.recoil = type === 'heavy' ? 1.35 : type === 'pogo' ? 0.35 : 0.85;
+  };
+
   Renderer.prototype._drawProceduralSpirit = function (ctx, player) {
     var sp = this._spirit;
     var jc = this._juice;
@@ -2208,7 +2252,7 @@
       (player.attackActive && (player.attackKind === 'dashStrike' || player.attackKind === 'spin' || player.attackKind === 'heavy'));
 
     // Unified frameless lineless palette: cool pale cyan for far depth limbs vs pure glowing white-ice core
-    var farFill = player.dashAvailable ? '#a8dff0' : '#7eb6cc';
+    var farFill = player.dashAvailable ? '#83c9ef' : '#669ac8';
     var coreFill = player.dashAvailable ? '#f4ffff' : '#d2ecfa';
     var coreSoft = player.dashAvailable ? '#daf8ff' : '#a8d3e8';
 
@@ -2256,7 +2300,7 @@
 
     var glow = ctx.createRadialGradient(auraCx, auraCy, 3, auraCx, auraCy, haloR);
     glow.addColorStop(0, 'rgba(225, 254, 255, ' + centerAlpha.toFixed(3) + ')');
-    glow.addColorStop(0.45, 'rgba(72, 242, 236, ' + (centerAlpha * 0.45).toFixed(3) + ')');
+    glow.addColorStop(0.38, 'rgba(72, 175, 255, ' + (centerAlpha * 0.72).toFixed(3) + ')');
     glow.addColorStop(1, 'rgba(64, 220, 230, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -2408,8 +2452,8 @@
     this._drawSeamlessLimb(bctx, frRoot, frJoint, frPaw, 3.1, 2.1, 1.55, farFill);
 
     // Pass B: Continuous Unified Spine-Waist-Chest-Neck-Head-Snout Envelope (ONE unbroken Bezier path!)
-    var headForward = this._spiritToWorld(sp.headX + 10, sp.headY);
-    var headUp = this._spiritToWorld(sp.headX, sp.headY - 10);
+    var headForward = this._headPoint(10, 0);
+    var headUp = this._headPoint(0, -10);
     var fvx = headForward.x - headW.x;
     var fvy = headForward.y - headW.y;
     var fvl = Math.sqrt(fvx * fvx + fvy * fvy) || 1;
@@ -2472,8 +2516,8 @@
     // Flowing Verlet tail & near limbs merged cleanly with ZERO outlines!
     var tailGrad = bctx.createLinearGradient(sp.tail[0].x, sp.tail[0].y, sp.tail[sp.tail.length - 1].x, sp.tail[sp.tail.length - 1].y);
     tailGrad.addColorStop(0, coreFill);
-    tailGrad.addColorStop(0.6, '#effeff');
-    tailGrad.addColorStop(1, '#ffffff');
+    tailGrad.addColorStop(0.65, '#a1dcff');
+    tailGrad.addColorStop(1, '#59f4ef');
     this._drawVerletChain(bctx, sp.tail, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
 
     this._drawSeamlessLimb(bctx, blRoot, blJoint, blPaw, 3.85, 2.55, 1.8, coreFill);
@@ -2482,8 +2526,8 @@
     // Near Ear (Verlet) merged over crown base
     var earGrad = bctx.createLinearGradient(sp.earFront[0].x, sp.earFront[0].y, sp.earFront[sp.earFront.length - 1].x, sp.earFront[sp.earFront.length - 1].y);
     earGrad.addColorStop(0, coreFill);
-    earGrad.addColorStop(0.7, '#f2ffff');
-    earGrad.addColorStop(1, '#ffffff');
+    earGrad.addColorStop(0.7, '#d6f6ff');
+    earGrad.addColorStop(1, '#78d6ff');
     this._drawVerletChain(bctx, sp.earFront, 3.6, 0.78, earGrad, null, 'rgba(116, 248, 244, 0.36)');
 
     // Pass C: Expressive Glowing Eyes & Delicate Nose Tip (on top of unified silhouette)
@@ -2495,7 +2539,6 @@
     bctx.translate(headW.x, headW.y);
     bctx.rotate(headAng);
     bctx.scale(1, headMirrorY);
-    bctx.rotate(sp.headTilt);
 
     // Subtle dark-cyan nose dot at snout tip
     bctx.fillStyle = '#1d4163';
@@ -2504,7 +2547,7 @@
     bctx.fill();
 
     // Expressive eyes (tracking gaze / Bash / Charge + natural blinking)
-    var eyeX = 3.2 + sp.lookX * 1.4;
+    var eyeX = 3.0 + sp.lookX * 1.1;
     var eyeY = -1.8 + sp.lookY * 1.3;
     var blinkScale = sp.blinkClosed > 0 ? Math.max(0.12, 1 - Math.sin((sp.blinkClosed / 0.12) * Math.PI) * 0.92) : 1;
 
@@ -2517,12 +2560,12 @@
       bctx.quadraticCurveTo(eyeX, eyeY + 1.4, eyeX + 2.3, eyeY + 0.1);
       bctx.stroke();
     } else {
-      bctx.fillStyle = '#0a1c36';
+      bctx.fillStyle = '#050c20';
       bctx.beginPath();
-      bctx.ellipse(eyeX, eyeY, 2.35, 2.75 * blinkScale, -0.08, 0, Math.PI * 2);
+      bctx.ellipse(eyeX, eyeY, 2.85, 3.45 * blinkScale, -0.18, 0, Math.PI * 2);
       bctx.fill();
 
-      bctx.fillStyle = player.bashing || player.chargingHeavy ? '#96fffc' : '#46f5ee';
+      bctx.fillStyle = player.bashing || player.chargingHeavy ? '#96fffc' : '#185681';
       bctx.beginPath();
       bctx.ellipse(eyeX + 0.2, eyeY + 1.05 * blinkScale, 1.35, 0.95 * blinkScale, 0, 0, Math.PI * 2);
       bctx.fill();
@@ -2546,6 +2589,26 @@
     // --- 4. Combat Smears, Crescent Slashes, 360° Vortex & Heavy Shockwaves ---
     if (sp.slashes.length > 0 || sp.heavyWaves.length > 0) {
       this._drawSpiritSlashes(ctx, player, sp.slashes, sp.heavyWaves);
+    }
+    if (sp.impact) {
+      var hit = sp.impact;
+      var progress = hit.age / 0.14;
+      ctx.save();
+      ctx.translate(hit.x, hit.y);
+      ctx.rotate(-0.55 + progress * 0.25);
+      ctx.globalAlpha = 1 - progress * progress;
+      for (var ray = 0; ray < 6; ray++) {
+        var reach = hit.size * (ray % 3 ? 0.62 : 1.2);
+        ctx.fillStyle = ray % 3 ? '#ffcf7a' : '#f4ffff';
+        ctx.beginPath();
+        ctx.moveTo(reach * progress, 0);
+        ctx.lineTo(reach * (progress + 0.18), -1.8 * (1 - progress));
+        ctx.lineTo(reach * (0.84 + progress * 0.4), 0);
+        ctx.lineTo(reach * (progress + 0.18), 1.8 * (1 - progress));
+        ctx.fill();
+        ctx.rotate(Math.PI / 3);
+      }
+      ctx.restore();
     }
   };
 
@@ -2586,9 +2649,9 @@
     for (var i = 0; i < slashes.length; i++) {
       var sl = slashes[i];
       var t = clamp(sl.life / sl.dur, 0, 1);
-      var sweepOut = 1 - Math.pow(1 - Math.min(1, t / 0.36), 3);
+      var sweepOut = 1 - Math.pow(1 - Math.min(1, t / 0.34), 3);
       var tailChase = Math.pow(Math.max(0, (t - 0.14) / 0.86), 1.45);
-      var alpha = t < 0.10 ? t / 0.10 : Math.pow(Math.max(0, 1 - (t - 0.10) / 0.90), 1.3);
+      var alpha = t < 0.12 ? 1 : Math.pow((1 - t) / 0.88, 1.5);
       if (alpha <= 0.01) continue;
 
       if (sl.kind === 'spin') {
@@ -2678,9 +2741,16 @@
       var r = sl.radius * expand;
       var th = sl.thick * (1 - t * 0.34);
 
-      fillCrescent(r, th * 2.2, curA0, curA1, 'rgba(42, 240, 236, ' + (alpha * 0.35).toFixed(3) + ')');
-      fillCrescent(r + th * 0.06, th * 1.08, curA0, curA1, 'rgba(118, 255, 252, ' + (alpha * 0.80).toFixed(3) + ')');
-      fillCrescent(r + th * 0.22, th * 0.42, curA0, curA1, 'rgba(255, 255, 255, ' + (alpha * 0.96).toFixed(3) + ')');
+      ctx.globalAlpha = alpha * 0.26;
+      fillCrescent(r, th * 1.85, curA0, curA1, '#36C9D4');
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha * 0.92;
+      fillCrescent(r, th * 0.82, curA0, curA1, '#36C9D4');
+      fillCrescent(r + th * 0.22, th * 0.32, curA0, curA1, '#f7ffff');
+      var lead = rev ? curA0 : curA1;
+      fillCrescent(r + th * 0.28, 2.4, lead - 0.13, lead + 0.13, '#ffda92');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 1;
 
       if (sl.kind === 'combo3' || sl.kind === 'heavy') {
         var r2 = r * 0.72;

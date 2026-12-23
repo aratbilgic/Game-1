@@ -53,6 +53,8 @@
     this.musicBus = null;
     this.musicFilter = null;
     this.sfxBus = null;
+    this._actionUntil = [];
+    this._nextAction = Object.create(null);
     this.reverbIn = null;
     this.ambientFilter = null;
     this.ambientGain = null;
@@ -108,7 +110,14 @@
 
       this.sfxBus = this.ctx.createGain();
       this.sfxBus.gain.setValueAtTime(0.92, this.ctx.currentTime);
-      this.sfxBus.connect(this.masterGain);
+      var compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.value = -12;
+      compressor.knee.value = 8;
+      compressor.ratio.value = 5;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.12;
+      this.sfxBus.connect(compressor);
+      compressor.connect(this.masterGain);
 
       this.pinkBuffer = this._createNoiseBuffer(3.0, 'pink');
       this.brownBuffer = this._createNoiseBuffer(3.0, 'brown');
@@ -601,8 +610,46 @@
   };
 
   // Soft earthy moss/stone footstep
+  // Count a layered gesture as one voice. Leave two slots for contact sounds.
+  AudioEngine.prototype._allowAction = function (name, cooldown, duration) {
+    if (!this.initialized || !this.ctx || this.muted) return false;
+    var now = this.ctx.currentTime;
+    if (now < this._nextAction[name]) return false;
+    var voices = this._actionUntil;
+    for (var i = voices.length - 1; i >= 0; i--) {
+      if (voices[i] <= now) voices.splice(i, 1);
+    }
+    if (voices.length >= (name === 'impact' ? 8 : 6)) return false;
+    voices.push(now + duration);
+    this._nextAction[name] = now + cooldown;
+    return true;
+  };
+
+  AudioEngine.prototype._actionTone = function (from, to, level, duration) {
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    var tone = ctx.createOscillator();
+    var gain = ctx.createGain();
+    tone.frequency.setValueAtTime(from, now);
+    tone.frequency.exponentialRampToValueAtTime(to, now + duration * 0.65);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(level, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    tone.connect(gain);
+    gain.connect(this.sfxBus);
+    tone.start(now);
+    tone.stop(now + duration);
+  };
+
+  AudioEngine.prototype.playImpact = function (type) {
+    if (!this._allowAction('impact', 0.055, 0.18)) return;
+    var heavy = type === 'heavy';
+    this._actionTone(heavy ? 190 : 285, heavy ? 48 : 88, heavy ? 0.24 : 0.17, heavy ? 0.18 : 0.11);
+    this._actionTone(type === 'pogo' ? 1320 : 1046, heavy ? 392 : 740, 0.065, 0.095);
+  };
+
   AudioEngine.prototype.playStep = function () {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (!this._allowAction('step', 0.07, 0.07)) return;
     var ctx = this.ctx;
     var now = ctx.currentTime;
 
@@ -625,11 +672,12 @@
 
   // Impact-scaled grounded landing thud + soft stone grit
   AudioEngine.prototype.playLand = function (intensity) {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (!this._allowAction('land', 0.085, 0.15)) return;
     var ctx = this.ctx;
     var now = ctx.currentTime;
     var imp = isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0.4;
-    var vol = Math.min(0.38, 0.13 + imp * 0.24);
+    var vol = 0.075 + imp * 0.18;
+    this._actionTone(290 + imp * 90, 125, vol * 0.38, 0.065);
 
     var osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -659,7 +707,8 @@
 
   // Air/fabric whoosh + delicate spirit chime on jump; crisp stone claw kick on Mantis Claw
   AudioEngine.prototype.playJump = function (isWall) {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (!this._allowAction('jump', 0.04, 0.19)) return;
+    this._actionTone(isWall ? 370 : 294, isWall ? 740 : 587, 0.085, 0.19);
     var ctx = this.ctx;
     var now = ctx.currentTime;
 
@@ -685,20 +734,19 @@
       kick.frequency.setValueAtTime(jitter(175, 0.07), now);
       kick.frequency.exponentialRampToValueAtTime(60, now + 0.08);
       var kg = ctx.createGain();
-      kg.gain.setValueAtTime(0.22, now);
+      kg.gain.setValueAtTime(0.16, now);
       kg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
       kick.connect(kg);
       kg.connect(this.sfxBus);
       kick.start(now);
       kick.stop(now + 0.1);
-    } else {
-      this._playPianoNote(jitter(880, 0.05), now, 0.04, 0.28, this.sfxBus);
     }
   };
 
   // Deep layered air-tear Dash
   AudioEngine.prototype.playDash = function () {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (!this._allowAction('dash', 0.09, 0.25)) return;
+    this._actionTone(660, 210, 0.065, 0.14);
     var ctx = this.ctx;
     var now = ctx.currentTime;
 
@@ -710,7 +758,7 @@
     filt.frequency.exponentialRampToValueAtTime(280, now + 0.22);
     filt.Q.value = 1.25;
     var ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.36, now);
+    ng.gain.setValueAtTime(0.25, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     src.connect(filt);
     filt.connect(ng);
@@ -855,7 +903,7 @@
   };
 
   AudioEngine.prototype.playAttack = function (kind) {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (!this._allowAction('attack', 0.055, kind === 'heavy' ? 0.82 : kind === 'spin' ? 0.58 : 0.24)) return;
     var ctx = this.ctx;
     var now = ctx.currentTime;
 
@@ -867,7 +915,7 @@
       sub.frequency.exponentialRampToValueAtTime(36, now + 0.34);
       var subG = ctx.createGain();
       subG.gain.setValueAtTime(0.001, now);
-      subG.gain.linearRampToValueAtTime(0.38, now + 0.014);
+      subG.gain.linearRampToValueAtTime(0.26, now + 0.014);
       subG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       sub.connect(subG);
       subG.connect(this.sfxBus);
@@ -894,7 +942,7 @@
       // Crystalline harmonic burst chord
       var chord = [587.33, 880.0, 1174.66, 1760.0];
       for (var ci = 0; ci < chord.length; ci++) {
-        this._playPianoNote(jitter(chord[ci], 0.02), now + ci * 0.015, 0.085, 0.72, this.sfxBus);
+        this._playPianoNote(jitter(chord[ci], 0.02), now + ci * 0.015, 0.048, 0.72, this.sfxBus);
       }
       return;
     }
@@ -933,8 +981,8 @@
     src.buffer = this.pinkBuffer;
     var filt = ctx.createBiquadFilter();
     filt.type = 'bandpass';
-    filt.Q.value = isFinisher ? 2.2 : isPogo ? 3.2 : 2.8;
-    var startF = isFinisher ? 1850 : isPogo ? 2500 : isSpecial ? 2250 : kind === 'combo2' ? 2050 : 1650;
+    filt.Q.value = isFinisher ? 1.6 : 1.9;
+    var startF = isFinisher ? 1600 : isPogo ? 1950 : isSpecial ? 1850 : kind === 'combo2' ? 1780 : 1450;
     var endF = isFinisher ? 400 : isPogo ? 780 : 620;
     filt.frequency.setValueAtTime(jitter(startF, 0.06), now);
     filt.frequency.exponentialRampToValueAtTime(endF, now + (isFinisher ? 0.19 : 0.13));
@@ -967,7 +1015,7 @@
 
     var cg = ctx.createGain();
     cg.gain.setValueAtTime(0.0008, now);
-    cg.gain.linearRampToValueAtTime(isFinisher ? 0.095 : 0.06, now + 0.010);
+    cg.gain.linearRampToValueAtTime(isFinisher ? 0.065 : 0.042, now + 0.010);
     cg.gain.exponentialRampToValueAtTime(0.0008, now + (isFinisher ? 0.22 : 0.14));
 
     osc.connect(cg);
