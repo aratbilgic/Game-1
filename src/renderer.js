@@ -120,10 +120,20 @@
 
     // Player 6x6 sprite sheets (idle, run, jump) with cache-busting ?v=4
     this._sprites = {
-      idle: this._loadSprite('assets/player/idle.png?v=4'),
-      run: this._loadSprite('assets/player/run.png?v=4'),
-      jump: this._loadSprite('assets/player/jump.png?v=4')
+      idle: this._loadImage('assets/player/idle.png?v=4'),
+      run: this._loadImage('assets/player/run.png?v=4'),
+      jump: this._loadImage('assets/player/jump.png?v=4')
     };
+    this._farCave = this._loadImage('assets/bg_far_cave.png');
+    this._midCave = this._loadImage('assets/bg_mid_silhouettes.png');
+    this._stonePattern = null;
+    var self = this;
+    this._loadImage('assets/tex_stone_crystal.png', function (img) {
+      var pattern = self.ctx.createPattern(img, 'repeat');
+      if (!pattern || !pattern.setTransform || !window.DOMMatrix) return;
+      pattern.setTransform(new DOMMatrix().scale(0.4));
+      self._stonePattern = pattern;
+    });
     this._spriteAnim = {
       state: 'idle',
       frame: 0,
@@ -256,11 +266,12 @@
     this.resize();
   }
 
-  Renderer.prototype._loadSprite = function (src) {
+  Renderer.prototype._loadImage = function (src, ready) {
     var img = new Image();
     img._srcPath = src;
+    if (ready) img.onload = function () { ready(img); };
     img.onerror = function () {
-      console.error('[Aether Leap] Sprite yüklenemedi:', src);
+      console.warn('[Aether Leap] Görsel yüklenemedi:', src);
     };
     img.src = src;
     return img;
@@ -3534,6 +3545,34 @@
     }
   };
 
+  Renderer.prototype._drawCaveLayer = function (ctx, img, cam, speedX, speedY, opacity) {
+    if (!img.complete || !img.naturalWidth || !this.height) return false;
+    var h = Math.ceil(this.height * 1.24);
+    var w = Math.ceil(h * img.naturalWidth / img.naturalHeight);
+    var margin = (h - this.height) / 2;
+    var y = -margin * (1 + Math.tanh((cam.y - 400) * speedY / margin));
+    var start = (this.width - w) / 2 - (cam.x - this.width / 2) * speedX;
+    var first = Math.floor(-start / w);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    // Mirror adjacent tiles so both edges share the same source pixels.
+    for (var i = first; start + i * w < this.width; i++) {
+      var x = Math.round((start + i * w) * this.dpr) / this.dpr;
+      var end = Math.round((start + (i + 1) * w) * this.dpr) / this.dpr;
+      ctx.save();
+      if (i % 2) {
+        ctx.translate(end, y);
+        ctx.scale(-1, 1);
+      } else {
+        ctx.translate(x, y);
+      }
+      ctx.drawImage(img, 0, 0, end - x, h);
+      ctx.restore();
+    }
+    ctx.restore();
+    return true;
+  };
+
   Renderer.prototype.render = function (state) {
     var now = performance.now() / 1000;
     var dt = this._lastTime ? Math.min(0.05, Math.max(0.001, now - this._lastTime)) : 0.016;
@@ -3588,19 +3627,22 @@
     ctx.fillRect(0, 0, this.width, this.height);
 
     // 2. Parallax Layer 1: Distant ruined gothic arches & pillars
-    this._drawFarArches(ctx, cam, state.time);
+    if (!this._drawCaveLayer(ctx, this._farCave, cam, 0.15, 0.10, 0.86)) {
+      this._drawFarArches(ctx, cam, state.time);
+    }
 
     // 3. Diagonal breathing volumetric god rays (biome-colored)
     this._drawGodRays(ctx, cam, [gr, gg, gb]);
 
-    // 4. Parallax Layer 2: Mid-far cavern rock silhouettes
-    this._drawMidRocks(ctx, cam);
-
-    // 5. Distant atmospheric mist ribbon
+    // Mist and light stay behind the root silhouettes.
     this._drawMistBand(ctx, cam, 0.18, this.height * 0.68, 180, 'rgba(40, 140, 160, 0.08)', 1.0);
 
-    // 6. Parallax Layer 3: Swaying hanging vines & roots
-    this._drawVines(ctx, cam);
+    var midReady = this._drawCaveLayer(ctx, this._midCave, cam, 0.38, 0.35, 0.82);
+    if (!midReady) {
+      this._drawMidRocks(ctx, cam);
+      this._drawVines(ctx, cam);
+    }
+    this._drawSpores(ctx, cam);
 
     // 7. World space (with gentle camera zoom & pixel-rounded offset to prevent shimmer)
     ctx.save();
@@ -3629,14 +3671,11 @@
 
     ctx.restore();
 
-    // 8. Foreground floating bioluminescent spores / fireflies
-    this._drawSpores(ctx, cam);
-
     // 9. Low-depth mist veil
     this._drawMistBand(ctx, cam, 0.36, this.height * 0.88, 150, 'rgba(32, 118, 138, 0.09)', -0.7);
 
     // 9b. Hollow Knight / Ori signature Foreground Parallax Framing Silhouettes (1.22x speed)
-    this._drawForegroundParallax(ctx, cam);
+    if (!midReady) this._drawForegroundParallax(ctx, cam);
 
     // 10. High-speed motion lines during Dash or Bash launch
     this._drawSpeedLines(ctx, state.player);
@@ -3931,8 +3970,17 @@
       ctx.closePath();
       ctx.fill();
 
-      // 2. Carved rock facets & sedimentary strata lines inside stone body
-      if (p.w > 18 && p.h > 18) {
+      // The current path and pattern share the world transform, including zoom.
+      if (this._stonePattern) {
+        ctx.save();
+        ctx.strokeStyle = '#040914';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.fillStyle = this._stonePattern;
+        ctx.globalAlpha = 0.84;
+        ctx.fill();
+        ctx.restore();
+      } else if (p.w > 18 && p.h > 18) {
         ctx.fillStyle = 'rgba(26, 42, 58, 0.34)';
         for (j = 0; j < e.innerFacets.length; j++) {
           var f = e.innerFacets[j];
@@ -4031,15 +4079,21 @@
       }
 
       // Delicate natural rim highlight on walkable top edge (crisp readability without neon look)
-      ctx.strokeStyle = p.crumble
-        ? p.crumbleState === 'shaking'
-          ? 'rgba(255, 200, 140, 0.85)'
-          : 'rgba(170, 210, 255, 0.6)'
-        : 'rgba(150, 245, 236, 0.48)';
-      ctx.lineWidth = p.crumble ? 1.8 : 1.4;
       ctx.beginPath();
       ctx.moveTo(p.x + 2, p.y + 0.8);
       ctx.lineTo(p.x + p.w - 2, p.y + 0.8);
+      if (p.crumble) {
+        ctx.strokeStyle = p.crumbleState === 'shaking'
+          ? 'rgba(255, 200, 140, 0.85)'
+          : 'rgba(170, 210, 255, 0.6)';
+        ctx.lineWidth = 1.8;
+      } else {
+        ctx.strokeStyle = 'rgba(54, 201, 212, 0.20)';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = '#46E2E8';
+        ctx.lineWidth = 1.4;
+      }
       ctx.stroke();
 
       // Crumble fracture warning glow
@@ -5351,7 +5405,7 @@
   Renderer.prototype._drawVignette = function (ctx) {
     var maxR = Math.hypot(this.width * 0.5, this.height * 0.5);
     var innerR = maxR * (0.48 - this._bashBlend * 0.14);
-    var edgeAlpha = 0.48 + this._bashBlend * 0.28;
+    var edgeAlpha = 0.16 + this._bashBlend * 0.60;
 
     var vGrad = ctx.createRadialGradient(
       this.width * 0.5,
@@ -5365,8 +5419,8 @@
     vGrad.addColorStop(
       0.72,
       this._bashBlend > 0.01
-        ? 'rgba(5, 18, 34, ' + (0.24 + this._bashBlend * 0.26).toFixed(3) + ')'
-        : 'rgba(4, 10, 22, 0.18)'
+        ? 'rgba(5, 18, 34, ' + (0.05 + this._bashBlend * 0.45).toFixed(3) + ')'
+        : 'rgba(4, 10, 22, 0.05)'
     );
     vGrad.addColorStop(1, 'rgba(2, 6, 15, ' + edgeAlpha.toFixed(3) + ')');
 

@@ -55,6 +55,11 @@ Aktif parkur sırası: Uyanış Pisti → Pogo Uçurumu → Pençe Kulesi → M�
 
 Bash küreleri, yukarı hava akımları, dikenler, zıplatıcı sporlar ve çöken platformlar için kod desteği bulunur; mevcut bölüm tanımları bunları yerleştirmez (`orbDefs`, `updrafts`, `thorns`, `sporeDefs` boş; platformlarda `crumble` tanımı yok). Bu özellikleri mevcut parkurda aktifmiş gibi belgelemeyin.
 
+## Mağara görselleri
+
+- `src/renderer.js` (`index.html` içinde `?v=14`), `assets/bg_far_cave.png` (X/Y 0.15/0.10) ve saydam `assets/bg_mid_silhouettes.png` (0.38/0.35) katmanlarını yatayda aynalayarak tekrarlar. Aralarında sis, oyun düzleminin arkasında sporlar ve ekran kenarlarında hafif karartma bulunur.
+- `assets/tex_stone_crystal.png`, platform ve duvarlarda dünya koordinatlarına sabit `createPattern` ile 0.4 ölçekte çizilir. Koyu kontur ve turkuaz üst kenar yürünebilir yüzeyleri belirginleştirir. Görseller hazır olana kadar veya yüklenemezse mevcut prosedürel çizimler kullanılır.
+
 ## Değişiklik ve doğrulama
 
 - Mevcut IIFE/prototype ve iki boşluk girinti stilini izleyin. Ayarları mümkün olduğunca `config.js`, parkur verilerini `level.js` içinde tutun.
