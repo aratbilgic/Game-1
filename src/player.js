@@ -39,6 +39,9 @@
     this.dashTimer = 0;
     this.dashCooldown = 0;
     this.dashDir = 1;
+    this.dashY = 0;
+    this.ledge = null;
+    this.ledgeTime = 0;
 
     this.bashing = false;
     this.bashOrb = null;
@@ -54,6 +57,9 @@
     this.wallDustTimer = 0;
     this.stepSoundTimer = 0;
     this.bashCombo = 0;
+    this.chain = 0;
+    this.lastChainDash = false;
+    this.chainTime = 0;
 
     // Speed+time-gated sprint posture hysteresis (2-leg athletic run -> 4-leg gallop after 0.60s @ >=82% speed)
     this.sprintTime = 0;
@@ -71,7 +77,7 @@
     this.attackQueued = false;
     this.attackDir = 1;
     this.attackAir = false;
-    this.attackId = 0;
+    this.attackId = this.attackId || 0;
     this.attackHitPulse = 0;
     this.activeAttack = null; // externally readable hitbox while active
 
@@ -83,6 +89,13 @@
     this.heavyChargeTime = 0;
     this.chargingHeavy = false;
     this.heavyChargeReady = false;
+  };
+
+  Player.prototype.extendChain = function (dash) {
+    if (dash && (!this.chain || this.lastChainDash)) return;
+    this.lastChainDash = !!dash;
+    this.chain++;
+    this.chainTime = window.Game.Config.CHAIN_WINDOW;
   };
 
   Player.prototype._cancelCharges = function () {
@@ -175,6 +188,7 @@
     this.bashHoldRealTime = 0;
     var comboIndex = this.bashCombo;
     this.bashCombo++;
+    this.extendChain();
 
     // Launch player
     this.vx = Math.cos(angle) * cfg.BASH_LAUNCH_SPEED;
@@ -261,6 +275,8 @@
     var moveY = input.getMoveY();
 
     this.wasOnGround = this.onGround;
+    this.chainTime = Math.max(0, this.chainTime - dt);
+    if (!this.chainTime) this.chain = 0;
 
     // Timers
     if (this.coyoteTimer > 0) this.coyoteTimer -= dt;
@@ -361,7 +377,72 @@
       }
     }
 
-    // --- Primary Tap Attack (supports Dash + Attack -> dashStrike, Sprint + Attack -> uppercut, Air S + Attack -> pogo) ---
+    if (this.ledge) {
+      var ledge = this.ledge;
+      this.ledgeTime += dt;
+      if (!ledge.solid || moveY > 0 || moveX !== this.wallDir || input.dashPressed || this.bashing) {
+        this.ledge = null;
+        this.wallRegrabTimer = 0.16;
+      } else if (input.jumpPressed || this.ledgeTime >= 0.14) {
+        var topX = this.wallDir > 0 ? ledge.x + 1 : ledge.x + ledge.w - this.w - 1;
+        if (!this._collidesAny(topX, ledge.y - this.h, level.platforms, level.crystals)) {
+          this.x = topX;
+          this.y = ledge.y - this.h;
+          this.coyoteTimer = cfg.COYOTE_TIME;
+          this.vy = 0;
+        }
+        this.ledge = null;
+      } else {
+        this.vx = this.vy = 0;
+        return;
+      }
+    }
+
+    // Dash trigger
+    if (
+      input.dashPressed &&
+      !this.bashing &&
+      this.dashAvailable &&
+      this.dashCooldown <= 0 &&
+      this.dashTimer <= 0
+    ) {
+      var vertical = this.onGround && moveY > 0 ? 0 : moveY;
+      var dir = moveX || (vertical ? 0 : this.facing);
+      var length = Math.hypot(dir, vertical);
+      this.dashDir = dir / length;
+      this.dashY = vertical / length;
+      if (dir) this.facing = dir;
+      if (vertical) {
+        this.jumpBufferTimer = 0;
+        this.jumpCutApplied = true;
+        this.coyoteTimer = 0;
+      }
+      this.dashTimer = cfg.DASH_DURATION;
+      this.dashCooldown = cfg.DASH_COOLDOWN;
+      this.dashAvailable = false;
+      this.vx = this.dashDir * cfg.DASH_SPEED;
+      this.vy = this.dashY * cfg.DASH_SPEED;
+      this.scaleX = 1.14;
+      this.scaleY = 0.88;
+      this.bashMomentumTimer = 0;
+      this.wallClinging = false;
+      // Dash cleanly cancels active attack & heavy charge
+      this.attackActive = false;
+      this.attackQueued = false;
+      this.activeAttack = null;
+      this.chargingHeavy = false;
+      this.heavyChargeTime = 0;
+      this.heavyChargeReady = false;
+
+      var c = this.getCenter();
+      particles.spawnRing(c.x, c.y, 8, 42, 0.2, 'rgba(45, 245, 255, 0.75)', 2.5);
+      particles.spawnBurst(c.x, c.y, 8, 60, 200, '#9bfaff', 2, 3.5, 0.14, 0.28);
+      camera.shake(2.4, 0.07);
+      this.extendChain(true);
+      if (callbacks && callbacks.onDash) callbacks.onDash();
+    }
+
+    // Airborne left clicks request pogo without a downward movement input.
     var canStartTap = !this.bashing && !this.wallClinging && !this.chargingHeavy;
     var tapKey = input.attackPressed;
     var tapMouse = input.mouseAttackPressed && !this.nearbyOrb;
@@ -373,9 +454,9 @@
       this.spinChargeReady = false;
 
       if (!this.attackActive || this.attackTimer >= this.attackDuration * 0.65) {
-        this._startAttack(moveX, moveY, camera, particles, callbacks);
+        this._startAttack(moveX, moveY, camera, particles, callbacks, tapMouse);
       } else if (this.attackTimer >= this.attackDuration * 0.28) {
-        this.attackQueued = true;
+        this.attackQueued = tapMouse ? 'mouse' : 'key';
       }
     }
 
@@ -393,12 +474,10 @@
         !this.bashing &&
         !this.chargingHeavy
       ) {
-        this.attackQueued = false;
-        this._startAttack(moveX, moveY, camera, particles, callbacks);
+        this._startAttack(moveX, moveY, camera, particles, callbacks, this.attackQueued === 'mouse');
       } else if (this.attackTimer >= this.attackDuration) {
         if (this.attackQueued && !this.wallClinging && !this.bashing && !this.chargingHeavy) {
-          this.attackQueued = false;
-          this._startAttack(moveX, moveY, camera, particles, callbacks);
+          this._startAttack(moveX, moveY, camera, particles, callbacks, this.attackQueued === 'mouse');
         } else {
           this.attackActive = false;
           this.attackQueued = false;
@@ -409,45 +488,18 @@
       }
     }
 
-    // Dash trigger
-    if (
-      input.dashPressed &&
-      !this.bashing &&
-      this.dashAvailable &&
-      this.dashCooldown <= 0 &&
-      this.dashTimer <= 0
-    ) {
-      var dir = moveX !== 0 ? moveX : this.facing;
-      this.dashDir = dir;
-      this.facing = dir;
-      this.dashTimer = cfg.DASH_DURATION;
-      this.dashCooldown = cfg.DASH_COOLDOWN;
-      this.dashAvailable = false;
-      this.vx = dir * cfg.DASH_SPEED;
-      this.vy = 0;
-      this.scaleX = 1.14;
-      this.scaleY = 0.88;
-      this.bashMomentumTimer = 0;
-      // Dash cleanly cancels active attack & heavy charge
-      this.attackActive = false;
-      this.attackQueued = false;
-      this.activeAttack = null;
-      this.chargingHeavy = false;
-      this.heavyChargeTime = 0;
-      this.heavyChargeReady = false;
-
-      var c = this.getCenter();
-      particles.spawnRing(c.x, c.y, 8, 42, 0.2, 'rgba(45, 245, 255, 0.75)', 2.5);
-      particles.spawnBurst(c.x, c.y, 8, 60, 200, '#9bfaff', 2, 3.5, 0.14, 0.28);
-      camera.shake(2.4, 0.07);
-      if (callbacks && callbacks.onDash) callbacks.onDash();
+    // Jump cancels a dash as soon as a valid takeoff is available.
+    if (this.dashTimer > 0 && input.jumpPressed && this.jumpBufferTimer > 0 &&
+        (this.coyoteTimer > 0 || this.wallCoyoteTimer > 0 || this.doubleJumpAvailable)) {
+      this.dashTimer = 0;
+      this.vx = this.dashDir * cfg.DASH_END_SPEED;
     }
 
     // Active dash
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
       this.vx = this.dashDir * cfg.DASH_SPEED;
-      this.vy = 0;
+      this.vy = this.dashY * cfg.DASH_SPEED;
 
       this.afterimageTimer -= dt;
       if (this.afterimageTimer <= 0) {
@@ -466,6 +518,7 @@
       if (this.dashTimer <= 0) {
         this.dashTimer = 0;
         this.vx = this.dashDir * cfg.DASH_END_SPEED;
+        this.vy = this.dashY * cfg.DASH_END_SPEED;
       }
     } else {
       // Horizontal movement (NO hard input lock: keys respond instantly, but air-control is weakened
@@ -482,7 +535,8 @@
 
         if (moveX !== 0) {
           this.facing = moveX;
-          var targetVx = moveX * cfg.RUN_SPEED;
+          var bonus = Math.min(cfg.CHAIN_MAX_BONUS, Math.max(0, this.chain - 1) * cfg.CHAIN_SPEED_STEP);
+          var targetVx = moveX * (cfg.RUN_SPEED + bonus);
           var accel = this.onGround ? cfg.GROUND_ACCEL : cfg.AIR_ACCEL;
           // Steering back into the wall just left is the most heavily weakened
           var ctrl = moveX === this.wallControlDir ? ctrlToward : ctrlOther;
@@ -491,7 +545,7 @@
           if (
             !this.onGround &&
             Math.sign(this.vx) === moveX &&
-            Math.abs(this.vx) > cfg.RUN_SPEED
+            Math.abs(this.vx) > Math.abs(targetVx)
           ) {
             var drag = this.bashMomentumTimer > 0 ? cfg.MOMENTUM_DECEL * 0.45 : cfg.MOMENTUM_DECEL;
             this.vx = moveToward(this.vx, targetVx, drag * dt);
@@ -537,6 +591,7 @@
           this.wallJumpLockTimer = 0; // hard lock removed
           this.wallControlTimer = 0; // start weakened air-control ramp
           this.wallControlDir = this.lastWallDir;
+          this.extendChain();
           this.wallRegrabTimer = cfg.WALL_REGRAB_COOLDOWN;
           this.wallCoyoteTimer = 0;
           this.wallStickTimer = 0;
@@ -555,7 +610,7 @@
           var wx = this.lastWallDir > 0 ? this.x + this.w : this.x;
           particles.spawnDust(wx, this.y + this.h * 0.5, kickDir, 8, '#a6dbe6');
           if (callbacks && callbacks.onJump) callbacks.onJump(true);
-        } else if (this.doubleJumpAvailable) {
+        } else if (this.doubleJumpAvailable && !this._landingWithinBuffer(level)) {
           // Agile mid-air double jump (refreshed on ground, Bash, or Pogo Spirit Core)
           this.vy = cfg.JUMP_VELOCITY * 0.94;
           this.onGround = false;
@@ -587,6 +642,11 @@
       ) {
         this.vy *= cfg.JUMP_CUT_MULT;
         this.jumpCutApplied = true;
+      }
+
+      if (!this.onGround && moveY > 0 && this.vy >= 0 && !this.attackActive && !this.inUpdraft &&
+          !this.bashing && !this.wallDir && !this.bashMomentumTimer) {
+        this.vy = Math.max(this.vy, cfg.DIVE_SPEED);
       }
 
       // Updraft wind column check (billows cloak & lifts player smoothly)
@@ -679,6 +739,7 @@
           this.bashMomentumTimer = 0;
           this.scaleX = 0.88;
           this.scaleY = 1.15;
+          this.extendChain();
           sp.squash = 1;
           sp.cooldown = 0.22;
           particles.spawnRing(sp.x, sp.y - 6, 10, 56, 0.28, '#9effc8', 2.5);
@@ -705,6 +766,7 @@
     // Refresh coyote, ground, dash, and landing squash
     if (this.onGround) {
       this.coyoteTimer = cfg.COYOTE_TIME;
+      if (!this.wasOnGround && this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(this.jumpBufferTimer, dt * 2);
       this.dashAvailable = true;
       this.doubleJumpAvailable = true;
       this.prevWallDir = 0;
@@ -738,6 +800,22 @@
       // Detect adjacent wall for Mantis Claw wall-slide & wall-jump (respects 80ms re-grab cooldown)
       this.prevWallDir = this.wallDir;
       this.wallDir = this.wallRegrabTimer <= 0 ? this._detectWall(level.platforms) : 0;
+      if (this.wallDir && this.wallDir === moveX && moveY !== 1 &&
+          this.vy >= 0 && !this.bashing && !this.attackActive && !this.dashTimer) {
+        var edge = this.wallDir > 0 ? this.x + this.w : this.x;
+        for (var li = 0; li < level.platforms.length; li++) {
+          var ledgePlatform = level.platforms[li];
+          var lip = this.wallDir > 0 ? ledgePlatform.x : ledgePlatform.x + ledgePlatform.w;
+          var depth = this.y + this.h - ledgePlatform.y;
+          if (ledgePlatform.solid && Math.abs(edge - lip) <= cfg.WALL_DETECT_MARGIN &&
+              depth > cfg.LEDGE_FORGIVENESS && depth <= cfg.LEDGE_REACH) {
+            this.ledge = ledgePlatform;
+            this.ledgeTime = 0;
+            this.vy = 0;
+            break;
+          }
+        }
+      }
       if (this.wallDir !== 0) {
         if (this.prevWallDir === 0 && this.vy >= -20) {
           this.wallStickTimer = cfg.WALL_STICK_PAUSE;
@@ -796,7 +874,7 @@
     this.scaleY += (1 - this.scaleY) * spring;
   };
 
-  Player.prototype._startAttack = function (moveX, moveY, camera, particles, callbacks) {
+  Player.prototype._startAttack = function (moveX, moveY, camera, particles, callbacks, mouseAttack) {
     var cfg = window.Game.Config;
     if (moveX !== 0) {
       this.facing = moveX;
@@ -821,8 +899,8 @@
       this.vy = 0;
       this.scaleX = 1.24;
       this.scaleY = 0.82;
-    } else if (!this.onGround && moveY > 0) {
-      // 2. Airborne S + Attack -> Downward Pogo Slash
+    } else if (!this.onGround && (mouseAttack || moveY > 0)) {
+      // 2. Airborne click or down + keyboard attack -> pogo
       this.attackAir = true;
       this.attackKind = 'pogo';
       this.attackPowerType = 'pogo';
@@ -993,6 +1071,7 @@
   // External combat/parkour hook: call when `player.activeAttack` strikes a breakable crystal or target
   Player.prototype.onAttackHit = function (targetHitbox, attackType, camera, particles, callbacks) {
     var type = attackType || (this.activeAttack && this.activeAttack.type) || 'light';
+    this.extendChain();
     var hitstop = type === 'heavy' ? 0.045 : type === 'pogo' ? 0.038 : type === 'spin' ? 0.030 : 0.034;
 
     if (callbacks && callbacks.onHitstop) {
@@ -1175,6 +1254,25 @@
           return true;
         }
       }
+    }
+    return false;
+  };
+
+  Player.prototype._landingWithinBuffer = function (level) {
+    if (this.vy <= 0) return false;
+    var cfg = window.Game.Config;
+    var feet = this.y + this.h;
+    var time = this.jumpBufferTimer;
+    var gravity = cfg.GRAVITY * cfg.FALL_GRAVITY_MULT;
+    var maxDrop = this.vy * time + 0.5 * gravity * time * time;
+    var surfaces = level.platforms.concat(level.crystals);
+    for (var i = 0; i < surfaces.length; i++) {
+      var p = surfaces[i];
+      var drop = p.y - feet;
+      if (p.solid === false || p.broken || drop < 0 || drop > maxDrop) continue;
+      var t = (Math.sqrt(this.vy * this.vy + 2 * gravity * drop) - this.vy) / gravity;
+      var x = this.x + this.vx * t;
+      if (x + this.w > p.x && x < p.x + p.w) return true;
     }
     return false;
   };

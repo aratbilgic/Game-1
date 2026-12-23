@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aether Leap</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <canvas id="gameCanvas" aria-label="Aether Leap 2D Parkur Oyunu"></canvas>
@@ -22,6 +22,22 @@
       <line x1="17" y1="9" x2="23" y2="15"></line>
     </svg>
   </button>
+
+  <button id="pauseBtn" class="mute-btn" type="button" aria-label="Duraklat" title="Duraklat (Esc)" hidden>Ⅱ</button>
+  <dialog id="pauseMenu" aria-labelledby="pauseHeading">
+    <h2 id="pauseHeading">Mola</h2>
+    <p>A/D · Hareket &nbsp; Space · Çift zıplama<br>
+      Shift + yön · Dash &nbsp; S · Hızlı düşüş<br>
+      J · Kes &nbsp; Shift + J · Delici atılma<br>
+      Havada sol tık veya S + J · Pogo<br>
+      J / K basılı tut, bırak · Kasırga / Ağır saldırı<br>
+      E + yön · Bash &nbsp; Duvara doğru bas · Kenara tutun</p>
+    <label><input type="checkbox" id="pauseSound" checked> Ses</label>
+    <label><input type="checkbox" id="ghostToggle" checked> En iyi koşunun izini göster</label>
+    <label><input type="checkbox" id="effectsToggle" checked> Dinamik ışık ve hava efektleri</label>
+    <button type="button" id="resumeBtn" class="primary-btn">DEVAM ET</button>
+    <button type="button" id="retryBtn">Parkuru yeniden başlat</button>
+  </dialog>
 
   <!-- Live Title Screen (transparent over live animated cavern world) -->
   <div id="titleOverlay" class="overlay title-overlay">
@@ -57,12 +73,13 @@
     </div>
   </div>
 
-  <script src="src/config.js?v=9"></script>
+  <script src="src/config.js?v=10"></script>
   <script src="src/input.js?v=3"></script>
   <script src="src/audio.js?v=5"></script>
   <script src="src/particles.js"></script>
-  <script src="src/camera.js"></script>
-  <script src="src/level.js?v=2"></script>
+  <script src="src/camera.js?v=2"></script>
+  <script src="src/level.js?v=5"></script>
+  <script src="src/encounters.js?v=1"></script>
   <script src="src/player.js?v=14"></script>
   <script src="src/renderer.js?v=16"></script>
   <script src="src/main.js?v=7"></script>

@@ -141,7 +141,8 @@
         this.pendingDirTimer = Math.max(0, this.pendingDirTimer - dt * 1.5);
       }
 
-      var desiredLookX = this.lookDir * cfg.CAMERA_LOOKAHEAD_X;
+      var lead = clamp((Math.abs(vx) - cfg.RUN_SPEED) / 600, 0, 1);
+      var desiredLookX = this.lookDir * cfg.CAMERA_LOOKAHEAD_X + Math.sign(vx) * lead * 94;
       // Add slight cinematic framing towards the Spirit Tree when nearing goal
       if (goalDist < 520) {
         desiredLookX += (1 - goalDist / 520) * 55;
@@ -168,13 +169,13 @@
 
       // 4. Gentle dynamic zoom (never nauseating)
       var speed = Math.hypot(vx, vy);
-      var speedZoomOut = clamp((speed - 450) / 1100, 0, 1) * 0.028;
+      var speedZoomOut = clamp((speed - 380) / 620, 0, 1) * 0.065;
       var goalZoomOut = goalDist < 540 ? (1 - goalDist / 540) * 0.075 : 0;
       var desiredZoom = this.baseZoom - Math.max(speedZoomOut, goalZoomOut);
       this.zoom += (desiredZoom - this.zoom) * dampFactor(cfg.CAMERA_ZOOM_SMOOTH, dt);
 
       // 5. Frame-rate independent exponential damping
-      var desiredY = this.anchorY - cfg.CAMERA_LOOKAHEAD_Y + (fallingFast ? 48 : 0);
+      var desiredY = this.anchorY - cfg.CAMERA_LOOKAHEAD_Y + (fallingFast ? clamp(vy * 0.13, 48, 110) : Math.min(0, vy * 0.055));
       var clamped = this._clampToBounds(this.focusX + this.lookX, desiredY);
 
       var smoothY = fallingFast ? cfg.CAMERA_SMOOTH_FALL : cfg.CAMERA_SMOOTH_Y;

@@ -12,6 +12,9 @@
 
     // Horizontal movement
     RUN_SPEED: 345,
+    CHAIN_WINDOW: 2.4,
+    CHAIN_SPEED_STEP: 14,
+    CHAIN_MAX_BONUS: 56,
     GROUND_ACCEL: 2900,
     GROUND_DECEL: 3100,
     AIR_ACCEL: 2850,
@@ -51,6 +54,8 @@
 
     // Dash
     DASH_SPEED: 940,
+    DIVE_SPEED: 760,
+    LEDGE_REACH: 24,
     DASH_DURATION: 0.16,
     DASH_COOLDOWN: 0.14,
     DASH_END_SPEED: 420,

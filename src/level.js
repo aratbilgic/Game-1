@@ -38,6 +38,7 @@
       { x: 4045, y: -30, w: 220, h: 750 },   // P5: Right wall 1 + mid rest ledge (inner=165px)
       { x: 4045, y: -440, w: 44, h: 320 },   // P6: Left wall 2 (right=4089, bottom=-120, 90px headroom)
       { x: 4254, y: -340, w: 460, h: 1060 }, // P7: Right summit (inner=165px)
+      { x: 4790, y: -260, w: 100, h: 40 }, // Optional spore rest ledge below bridge
       { x: 4970, y: -320, w: 420, h: 420 },  // P8: Bridge to Seal Chamber (dash gap 256) + CP3
 
       // === BÖLGE 4: MÜHÜR ODASI (Crystal cluster for Whirlwind Spin + Heavy Seal Door #1) ===
@@ -45,7 +46,9 @@
       { x: 6380, y: -620, w: 120, h: 150 },  // P10: Ceiling lintel above Heavy Seal Door #1
 
       // === BÖLGE 5: ZİNCİRLEME FİNAL SINAVI (Sprint -> Ramp -> 2x Pogo -> Dash-Strike -> Claw -> Heavy Seal #2) ===
-      { x: 6770, y: -320, w: 780, h: 420 },  // P11: 4-leg sprint runway (flush with P9)
+      { x: 6770, y: -320, w: 240, h: 420 }, // Approach to timing trial
+      { x: 7010, y: -320, w: 120, h: 36, crumble: true },
+      { x: 7130, y: -320, w: 420, h: 420 }, // Thorn jump + sprint runway
       { x: 7685, y: -375, w: 220, h: 220 },  // P12: Launch ramp (gap 135, dy -55)
       // 2x Pogo Spirit Cores over abyss at (8120, -405) & (8355, -455)
       { x: 8590, y: -440, w: 430, h: 240 },  // P13: Dash-strike crystal isle + CP5
@@ -53,16 +56,33 @@
       { x: 9360, y: -670, w: 860, h: 520 },  // P15: Final right claw wall + Heavy Seal #2 arena (inner=166px)
       { x: 9890, y: -970, w: 130, h: 150 },  // P16: Ceiling lintel above Heavy Seal Door #2
 
+      // Two elevated shortcuts above the crystal cluster and the timing trial.
+      { x: 5480, y: -515, w: 94, h: 22 },
+      { x: 5740, y: -666, w: 105, h: 22 },
+      { x: 6020, y: -540, w: 95, h: 22 },
+      { x: 6850, y: -510, w: 90, h: 22 },
+      { x: 7100, y: -655, w: 90, h: 22 },
+      { x: 7380, y: -535, w: 85, h: 22 },
+
       // === BÖLGE 6: ZİRVE SUNAKI (Spirit Tree Sanctuary) ===
       { x: 10220, y: -670, w: 380, h: 320 }, // P17: Summit approach (flush with P15) + CP6
       { x: 10560, y: -710, w: 620, h: 360 }  // P18: Ceremonial Spirit Tree dais (40px step)
     ];
 
-    // Keep legacy arrays empty so existing player/renderer hooks remain 100% safe
-    this.updrafts = [];
-    this.thorns = [];
-    this.sporeDefs = [];
-    this.orbDefs = [];
+    this.updrafts = [{ x: 4715, y: -555, w: 70, h: 370 }];
+    this.thorns = [{ x: 7200, y: -345, w: 68, h: 25 }];
+    this.sporeDefs = [{ x: 4840, y: -260, radius: 22 }];
+    this.secretDefs = [{ x: 5792, y: -708 }, { x: 7145, y: -697 }];
+    this.enemyDefs = [
+      { kind: 'walker', x: 1830, y: 449, range: 38, hp: 1 },
+      { kind: 'wing', x: 5360, y: -408, range: 78, hp: 1 },
+      { kind: 'walker', x: 7460, y: -336, range: 58, hp: 1 },
+      { kind: 'boss', x: 10760, y: -749, range: 67, hp: 6 }
+    ];
+    this.orbDefs = [
+      { x: 890, y: 365 },
+      { x: 1070, y: 395 }
+    ];
 
     // Breakable Thin Spirit Crystals ('thin') & Heavy Seal Doors ('heavy') — 14 total
     this.crystalDefs = [
@@ -124,11 +144,18 @@
       { x: 230, y: 452, key: 'A · D', label: '0.6s KOŞ → 4 AYAK' },
       { x: 680, y: 452, key: 'SPACE × 2', label: 'ZIPLA · ÇİFT ZIPLA' },
       { x: 1270, y: 412, key: 'J / SOL TIK', label: "KES (3'LÜ KOMBO)" },
-      { x: 2150, y: 382, key: 'HAVADA S + J', label: 'POGO SEK' },
+      { x: 840, y: 305, key: 'E BASILI TUT → BIRAK', label: 'BASH · SAĞ YUKARI ↗', skill: 'bash' },
+      { x: 1675, y: 360, key: 'J · KES / SHIFT · GEÇ', label: 'NÖBETÇİ' },
+      { x: 2150, y: 382, key: 'SOL TIK / S + J', label: 'HAVADA POGO SEK', skill: 'pogo' },
       { x: 3745, y: 235, key: 'DUVAR + SPACE', label: 'PENÇE · HAVADA KES' },
-      { x: 5560, y: -395, key: 'J / TIK BASILI TUT', label: 'DÖNEN KASIRGA' },
-      { x: 6245, y: -395, key: 'SAĞ TIK / K BASILI TUT', label: 'RUH PATLAMASI' },
-      { x: 8530, y: -515, key: 'SHIFT + J', label: 'DELİCİ ATILMA' }
+      { x: 4755, y: -610, key: 'HAVA AKIMI', label: 'YÜKSEL · KÖPRÜYE GEÇ' },
+      { x: 4840, y: -205, key: 'SPORUN ÜSTÜNE İN', label: 'YÜKSEĞE SEK', skill: 'spore' },
+      { x: 5560, y: -395, key: 'J / TIK BASILI TUT', label: 'DÖNEN KASIRGA', skill: 'spin' },
+      { x: 6245, y: -395, key: 'SAĞ TIK / K BASILI TUT', label: 'RUH PATLAMASI', skill: 'heavy' },
+      { x: 6940, y: -390, key: 'ÇÖKEN TAŞ', label: 'BEKLEMEDEN İLERLE' },
+      { x: 7234, y: -420, key: 'SPACE', label: 'DİKENLERİ AŞ' },
+      { x: 10470, y: -810, key: 'ZİRVE BEKÇİSİ', label: 'ATIŞLARI KES · ÇEKİRDEĞE VUR' },
+      { x: 8530, y: -515, key: 'SHIFT + J', label: 'DELİCİ ATILMA', skill: 'dashStrike' }
     ];
 
     this.platforms = [];
@@ -139,7 +166,6 @@
     this.checkpoints = [];
     this.totalCrystals = this.crystalDefs.length;
     this.crystalsBroken = 0;
-    this.activeCheckpoint = { x: this.spawn.x, y: this.spawn.y };
     this.reset();
   }
 
@@ -211,7 +237,22 @@
     }
 
     this.spores = [];
+    for (i = 0; i < this.sporeDefs.length; i++) {
+      var sp = this.sporeDefs[i];
+      this.spores.push({ x: sp.x, y: sp.y, radius: sp.radius, cooldown: 0, squash: 0, phase: i * 1.5 });
+    }
     this.orbs = [];
+    for (i = 0; i < this.orbDefs.length; i++) {
+      var orb = this.orbDefs[i];
+      this.orbs.push({ id: i, x: orb.x, y: orb.y, homeX: orb.x, homeY: orb.y,
+        radius: 18, state: 'ready', timer: 0, vx: 0, vy: 0, phase: i * 1.5 });
+    }
+    this.secrets = this.secretDefs.map(function (point) {
+      return { x: point.x, y: point.y, found: false };
+    });
+    this.resetEncounters();
+    this.learnedHints = {};
+    for (i = 0; i < this.hints.length; i++) this.hints[i].opacity = 1;
 
     this.checkpoints = [];
     for (i = 0; i < this.checkpointDefs.length; i++) {
@@ -225,11 +266,22 @@
       });
     }
 
-    this.activeCheckpoint = { x: this.spawn.x, y: this.spawn.y };
+    this.activeCheckpoint = { id: 0, x: this.spawn.x, y: this.spawn.y };
   };
 
   Level.prototype.resetOrbs = function () {
     var i;
+    for (i = 0; i < this.orbs.length; i++) {
+      var orb = this.orbs[i];
+      orb.x = orb.homeX;
+      orb.y = orb.homeY;
+      orb.vx = orb.vy = orb.timer = 0;
+      orb.state = 'ready';
+    }
+    for (i = 0; i < this.spores.length; i++) {
+      this.spores[i].cooldown = 0;
+      this.spores[i].squash = 0;
+    }
     for (i = 0; i < this.pogoOrbs.length; i++) {
       var po = this.pogoOrbs[i];
       po.state = 'ready';
@@ -266,6 +318,9 @@
       var cx = cr.x + cr.w * 0.5;
       var cy = cr.y + cr.h * 0.5;
 
+      if (cr.kind === 'thin' || atk.type === 'heavy' || atk.type === 'spin') {
+        this.learnedHints[atk.kind] = true;
+      }
       if (cr.kind === 'thin') {
         cr.broken = true;
         cr.solid = false;
@@ -319,7 +374,7 @@
       }
       if (!hit) continue;
 
-      if (atk.type === 'pogo' || !player.onGround) {
+      if (atk.type === 'pogo') {
         po.state = 'recharging';
         po.timer = 0;
         po.pulse = 1.0;
@@ -334,7 +389,7 @@
     }
   };
 
-  Level.prototype.update = function (dt, time, particles, callbacks) {
+  Level.prototype.update = function (dt, time, particles, callbacks, player) {
     var cfg = window.Game.Config;
     var i;
 
@@ -369,21 +424,56 @@
       }
     }
 
-    // Unused legacy loops kept harmlessly guarded
+    for (i = 0; i < this.hints.length; i++) {
+      var hint = this.hints[i];
+      if (hint.skill && this.learnedHints[hint.skill]) hint.opacity = Math.max(0, hint.opacity - dt * 1.8);
+    }
+
+    for (i = 0; i < this.spores.length; i++) {
+      var sp = this.spores[i];
+      sp.cooldown = Math.max(0, sp.cooldown - dt);
+      sp.squash = Math.max(0, sp.squash - dt * 5);
+    }
+
+    for (i = 0; i < this.orbs.length; i++) {
+      var orb = this.orbs[i];
+      if (orb.state === 'ready') continue;
+      orb.timer += dt;
+      if (orb.state === 'recoil') {
+        orb.x += orb.vx * dt;
+        orb.y += orb.vy * dt;
+        if (orb.timer >= 0.24) {
+          orb.state = 'cooldown';
+          orb.timer = 0;
+        }
+      } else if (orb.timer >= cfg.BASH_ORB_RESPAWN_TIME) {
+        orb.x = orb.homeX;
+        orb.y = orb.homeY;
+        orb.state = 'ready';
+        orb.timer = 0;
+      }
+    }
+
+    // Crumbling platforms shake, disappear, then recover when clear.
     for (i = 0; i < this.platforms.length; i++) {
       var p = this.platforms[i];
       if (!p.crumble) continue;
       if (p.crumbleState === 'shaking') {
         p.crumbleTimer += dt;
+        p.shakeX = Math.sin(time * 90) * 2.5;
+        p.shakeY = Math.cos(time * 75) * 1.5;
         if (p.crumbleTimer >= cfg.CRUMBLE_SHAKE_TIME) {
           p.crumbleState = 'broken';
           p.crumbleTimer = 0;
           p.solid = false;
+          p.shakeX = p.shakeY = 0;
           if (callbacks && callbacks.onCrumbleBreak) callbacks.onCrumbleBreak();
         }
       } else if (p.crumbleState === 'broken') {
         p.crumbleTimer += dt;
-        if (p.crumbleTimer >= cfg.CRUMBLE_RESPAWN_TIME) {
+        var occupied = player && player.x < p.x + p.w && player.x + player.w > p.x &&
+          player.y < p.y + p.h && player.y + player.h > p.y;
+        if (p.crumbleTimer >= cfg.CRUMBLE_RESPAWN_TIME && !occupied) {
           p.crumbleState = 'intact';
           p.crumbleTimer = 0;
           p.solid = true;

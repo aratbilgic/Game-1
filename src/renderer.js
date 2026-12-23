@@ -125,6 +125,7 @@
       jump: this._loadImage('assets/player/jump.png?v=4')
     };
     this._farCave = this._loadImage('assets/bg_far_cave.png');
+    this._enemyAtlas = this._loadImage('assets/enemy_geodes.png');
     this._midCave = this._loadImage('assets/bg_mid_silhouettes.png');
     this._stonePattern = null;
     var self = this;
@@ -1785,6 +1786,20 @@
       tBlX = -4.6;                     tBlY = 0;
       tBrX = 3.4;                      tBrY = 0;
     }
+
+    // Transfer weight through the shoulders while the feet stay planted.
+    var acceleration = (player.vx - (sp.previousSpeed || 0)) / dt;
+    sp.previousSpeed = player.vx;
+    var drive = player.onGround && !player.attackActive && !player.dashTimer
+      ? clamp(acceleration * player.facing / 3000, -1, 1) : 0;
+    sp.drive = (sp.drive || 0) + (drive - (sp.drive || 0)) * (1 - Math.exp(-18 * dt));
+    var compression = Math.max(0, sp.landTimer || 0) * (sp.landPower || 0) * 14;
+    tChestX += sp.drive * 3;
+    tHeadX += sp.drive * 4;
+    tHeadTilt += sp.drive * 0.12;
+    tHipY += compression + Math.abs(sp.drive) * 1.6;
+    tChestY += compression;
+    tHeadY += compression * 0.7;
 
     if (sp.impact) {
       sp.impact.age += dt;
@@ -3544,6 +3559,13 @@
       g.angle = clamp(g.angle + g.vel * dt, -1.25, 1.25);
     }
 
+    if (!state.lowEffects && player.onGround && Math.abs(player.vx) > 250 && Math.random() < dt * 16) {
+      this._ambientDust.push({
+        x: pcx, y: pby - 2, vx: -player.vx * 0.18, vy: -35 - Math.random() * 40,
+        size: 3, life: 0, dur: 0.52, color: '#9ddfa7', leaf: true
+      });
+    }
+
     // --- 4. Cave Water Drips & Floor Ripples ---
     for (i = 0; i < this._drips.length; i++) {
       var dr = this._drips[i];
@@ -3705,6 +3727,7 @@
     this._drawGodRays(ctx, cam, [gr, gg, gb]);
 
     // Mist and light stay behind the root silhouettes.
+    if (!state.lowEffects) this._drawWeather(ctx, state);
     this._drawMistBand(ctx, cam, 0.18, this.height * 0.68, 180, 'rgba(40, 140, 160, 0.08)', 1.0);
 
     var midReady = this._drawCaveLayer(ctx, this._midCave, cam, 0.38, 0.35, 0.82);
@@ -3729,6 +3752,7 @@
     this._drawGoal(ctx, state.level.goal, this._realTime, state.completed, colors);
     this._drawPlatforms(ctx, state.level.platforms, colors);
     this._drawCrystals(ctx, state.level.crystals, this._realTime);
+    this._drawEnemies(ctx, state.level);
     this._drawPogoOrbs(ctx, state.level.pogoOrbs, this._realTime);
     this._drawThorns(ctx, state.level.thorns);
     this._drawBounceSpores(ctx, state.level.spores, this._realTime);
@@ -3737,6 +3761,29 @@
     this._drawOrbs(ctx, state.level.orbs, state.player, this._realTime, cfg);
     this._drawAmbientDust(ctx);
     this._drawParticles(ctx, state.particles);
+    if (state.ghost && state.mode === 'playing') {
+      var ghost = state.ghost;
+      ctx.save();
+      ctx.translate(ghost.x + 12, ghost.y + 18);
+      ctx.scale(ghost.facing, 1);
+      ctx.globalAlpha = 0.48;
+      ctx.fillStyle = '#e1c2ff';
+      ctx.shadowColor = '#b783ff';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(-24, 12);
+      ctx.quadraticCurveTo(-5, 14, -7, -8);
+      ctx.lineTo(-13, -22);
+      ctx.lineTo(-2, -14);
+      ctx.lineTo(5, -22);
+      ctx.bezierCurveTo(18, -6, 10, 3, 4, 4);
+      ctx.quadraticCurveTo(0, 20, -24, 12);
+      ctx.fill();
+      ctx.fillStyle = '#411d6e';
+      ctx.fillRect(4, -9, 3, 5);
+      ctx.restore();
+    }
+    if (!state.lowEffects) this._drawSpiritLight(ctx, state.player);
     this._drawPlayer(ctx, state.player, colors);
 
     ctx.restore();
@@ -4307,6 +4354,8 @@
 
     for (var i = 0; i < hints.length; i++) {
       var h = hints[i];
+      if (h.opacity <= 0) continue;
+      ctx.globalAlpha = h.opacity;
       var dist = Math.hypot(pc.x - h.x, pc.y - h.y);
       var glowAlpha = clamp(1 - (dist - 110) / 230, 0.08, 0.92);
 
@@ -5120,6 +5169,13 @@
       ctx.save();
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.fillStyle = d.color;
+      if (d.leaf) {
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, 4, 1.5, d.life * 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(d.x, d.y, d.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
       ctx.fill();
@@ -5498,6 +5554,166 @@
     ctx.fillRect(0, 0, this.width, this.height);
   };
 
+  Renderer.prototype._drawWeather = function (ctx, state) {
+    var zone = state.level.getBiomeIndex(state.player.x);
+    var tint = ['#8affc8', '#5acbff', '#ccaaff', '#ff993d', '#ff645d', '#ffe394'][zone];
+    var time = this._realTime;
+    ctx.save();
+    ctx.fillStyle = tint;
+    ctx.globalAlpha = 0.045;
+    ctx.fillRect(0, 0, this.width, this.height);
+    for (var i = 0; i < 54; i++) {
+      var speed = [13, 52, 90, -44, -82, 24][zone];
+      var x = (i * 173 + Math.sin(time + i) * 25 - state.camera.x * 0.18) % this.width;
+      var y = (i * 91 + time * speed - state.camera.y * 0.2) % this.height;
+      ctx.save();
+      ctx.translate((x + this.width) % this.width, (y + this.height) % this.height);
+      ctx.globalAlpha = 0.16 + 0.14 * Math.sin(i + time * 2);
+      ctx.rotate(zone === 2 ? 0.14 : time * 0.6 + i);
+      if (zone === 2) ctx.fillRect(0, 0, 1, 16);
+      else if (zone === 5 || zone === 0) {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, zone === 5 ? 6 : 3, 1.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else ctx.fillRect(0, 0, 2, zone === 1 ? 2 : 5);
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
+  // Atlas coordinates. Ground enemies pivot at the feet, ranged ones at the eye.
+  var geodeFrames = {
+    walker: { x: 58, y: 278, w: 406, h: 310, pivot: 306, width: 46 },
+    wing: { x: 580, y: 106, w: 440, h: 478, pivot: 275, width: 54 },
+    boss: { x: 1117, y: 98, w: 432, h: 480, pivot: 261, width: 96 }
+  };
+
+  function drawGeode(ctx, atlas, enemy, frame) {
+    var scale = frame.width / frame.w;
+    if (enemy.kind === 'walker') {
+      ctx.translate(0, enemy.radius);
+      if (Math.cos(enemy.phase * 1.6) > 0) ctx.scale(-1, 1);
+      ctx.rotate(Math.sin(enemy.phase * 17) * 0.035);
+    } else if (enemy.kind === 'wing') {
+      ctx.rotate(Math.cos(enemy.phase * 1.6) * 0.12);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.shadowBlur = enemy.warning ? 15 : 5;
+    ctx.shadowColor = enemy.warning ? '#ff973f' : '#80dfff88';
+    if (enemy.flash) ctx.filter = 'brightness(2.8)';
+    else if (enemy.warning) ctx.filter = 'brightness(' + (1.65 - enemy.warning) + ')';
+    ctx.drawImage(atlas, frame.x, frame.y, frame.w, frame.h,
+      -frame.width / 2, -frame.pivot * scale, frame.width, frame.h * scale);
+  }
+
+  Renderer.prototype._drawEnemies = function (ctx, level) {
+    var atlas = this._enemyAtlas;
+    ctx.save();
+    level.secrets.forEach(function (secret) {
+      if (secret.found) return;
+      ctx.save();
+      ctx.translate(secret.x, secret.y);
+      ctx.rotate(Math.PI / 4);
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = ctx.strokeStyle = '#ffda82';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-10, -10, 20, 20);
+      ctx.fillStyle = '#fff4ba';
+      ctx.fillRect(-4, -4, 8, 8);
+      ctx.restore();
+    });
+    level.enemies.forEach(function (enemy) {
+      if (!enemy.hp) return;
+      ctx.save();
+      ctx.translate(enemy.x, enemy.y);
+      var r = enemy.radius;
+      if (enemy.kind === 'boss') {
+        ctx.strokeStyle = '#ffd08c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 47, 0, Math.PI * 2);
+        ctx.stroke();
+        for (var spike = 0; spike < 8; spike++) {
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = enemy.hp <= 3 ? '#ff6558' : '#ffc573';
+          ctx.fillRect(-2, -56, 4, 13);
+        }
+      }
+      if (enemy.warning) {
+        ctx.save();
+        ctx.rotate(enemy.aim);
+        ctx.fillStyle = 'rgba(255,103,81,' + (0.78 - enemy.warning) + ')';
+        ctx.fillRect(0, -1, 370, 2);
+        if (enemy.kind === 'boss' && enemy.hp <= 3) {
+          ctx.rotate(-0.35);
+          ctx.fillRect(0, -1, 370, 2);
+          ctx.rotate(0.7);
+          ctx.fillRect(0, -1, 370, 2);
+        }
+        ctx.restore();
+      }
+      if (atlas.complete && atlas.naturalWidth && geodeFrames[enemy.kind]) {
+        drawGeode(ctx, atlas, enemy, geodeFrames[enemy.kind]);
+        ctx.restore();
+        return;
+      }
+      ctx.fillStyle = enemy.flash ? '#fff0dd' : '#281832';
+      ctx.strokeStyle = enemy.warning ? '#fff8ab' : '#ff806c';
+      ctx.lineWidth = 2;
+      for (var side = -1; side <= 1; side += 2) {
+        var lift = enemy.kind === 'walker' ? 0.8 : -1.4 + Math.sin(enemy.phase * 12) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.5);
+        ctx.lineTo(side * r * 1.6, lift * r);
+        ctx.lineTo(side * r, r * 0.48);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffb375';
+      ctx.shadowColor = '#ff5035';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.54, r * (enemy.warning ? 0.42 : 0.23), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#51162a';
+      ctx.fillRect(-2, -r * 0.24, 4, r * 0.48);
+      ctx.restore();
+    });
+    ctx.fillStyle = '#ffb583';
+    ctx.shadowColor = '#ff513f';
+    ctx.shadowBlur = 10;
+    level.shots.forEach(function (shot) {
+      ctx.beginPath();
+      ctx.arc(shot.x, shot.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  };
+
+  Renderer.prototype._drawSpiritLight = function (ctx, player) {
+    var hit = player.activeAttack;
+    var center = player.getCenter();
+    var x = hit ? hit.cx : center.x;
+    var y = hit ? hit.cy : center.y;
+    var radius = hit ? hit.radius * 2.5 : 92 + player.heavyChargeTime * 60;
+    radius = Math.min(220, radius);
+    var tint = player.chargingHeavy || (hit && hit.type === 'heavy') ? '255,174,81' : '57,238,222';
+    var light = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    light.addColorStop(0, 'rgba(' + tint + (hit ? ',0.46)' : ',0.21)'));
+    light.addColorStop(1, 'rgba(' + tint + ',0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = light;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    ctx.restore();
+  };
+
   Renderer.prototype._drawHud = function (ctx, state, colors) {
     // Only show crisp minimal timer + fall counter during active gameplay
     if (state.mode !== 'playing') return;
@@ -5509,6 +5725,33 @@
     ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = colors.hudText;
     ctx.fillText(formatTime(state.runTime), 24, 20);
+
+    var boss = state.level.boss;
+    if (boss.hp && state.player.x > 10400) {
+      var middle = this.width / 2;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 13px "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffe2a2';
+      ctx.fillText('ZİRVE BEKÇİSİ', middle, 78);
+      for (var i = 0; i < boss.home.hp; i++) {
+        ctx.fillStyle = i < boss.hp ? '#ff9276' : '#493949';
+        ctx.fillRect(middle - 90 + i * 30, 100, 26, 5);
+      }
+      ctx.restore();
+    }
+    var found = state.level.secrets.filter(function (secret) { return secret.found; }).length;
+    if (found) {
+      ctx.font = '12px "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffda82';
+      ctx.fillText('Gizli töz  ' + found + '/' + state.level.secrets.length, 24, 118);
+    }
+    if (state.player.chain > 1) {
+      ctx.fillStyle = '#ffdc91';
+      ctx.font = 'bold 14px "Segoe UI", sans-serif';
+      ctx.fillText('ZİNCİR ×' + state.player.chain, 24, 86);
+      ctx.fillRect(24, 106, 76 * state.player.chainTime / window.Game.Config.CHAIN_WINDOW, 2);
+    }
 
     // Compact fall & crystal counters beneath timer
     ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
