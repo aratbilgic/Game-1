@@ -938,8 +938,32 @@
   };
 
   AudioEngine.prototype.playChargeReady = function (isHeavy) {
-    if (!this._allowAction('ready', 0.15, 0.17)) return;
-    var root = isHeavy ? 330 : 390;
+    if (!this._allowAction('ready', 0.15, isHeavy ? 0.34 : 0.17)) return;
+    if (isHeavy) {
+      // Crisp, bright crystal ping chime (Hollow Knight Nail Art ready signal)
+      var ctx = this.ctx;
+      var now = ctx.currentTime;
+      var freqs = [1318.5, 1975.5, 2637.0];
+      var vols = [0.16, 0.065, 0.055];
+      var durs = [0.32, 0.22, 0.16];
+      for (var i = 0; i < freqs.length; i++) {
+        var osc = ctx.createOscillator();
+        var g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freqs[i], now);
+        osc.frequency.exponentialRampToValueAtTime(freqs[i] * 1.006, now + durs[i]);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(vols[i], now + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + durs[i]);
+        osc.connect(g);
+        g.connect(this.sfxBus);
+        if (this.reverbIn) g.connect(this.reverbIn);
+        osc.start(now);
+        osc.stop(now + durs[i] + 0.02);
+      }
+      return;
+    }
+    var root = 390;
     this._actionTone(root, root * 0.98, 0.078, 0.17);
     this._actionTone(root * 2.13, root * 2.08, 0.031, 0.09);
     this._combatNoise(1750, 370, 0.33, 0.055);
@@ -949,20 +973,35 @@
     var style = window.Game.Config.attackStyle;
     var cyclone = kind === 'spin';
     var large = kind === 'heavy';
-    if (!this._allowAction('attack', 0.052, cyclone || large ? 0.35 : 0.19)) return;
+    if (!this._allowAction('attack', 0.052, cyclone ? 0.30 : large ? 0.20 : 0.19)) return;
     var pitch = kind === 'combo2' ? 1.18 : kind === 'combo3' ? 0.79 : 1;
     var rising = kind === 'combo2' || kind === 'uppercut';
     if (cyclone) {
       for (var i = 0; i < 3; i++) {
-        this._combatNoise(style.sweepHz + i * 280, 410, 0.59, 0.11, i * 0.086);
-        this._combatNoise(560, 1850, 0.28, 0.082, i * 0.086 + 0.024);
+        this._combatNoise(style.sweepHz + i * 280, 410, 0.59, 0.10, i * 0.075);
+        this._combatNoise(560, 1850, 0.28, 0.075, i * 0.075 + 0.02);
       }
     } else if (large) {
-      this._actionTone(145, 36, 0.32, 0.32);
-      this._combatNoise(170, 840, 0.61, 0.105);
-      this._combatNoise(3800, 160, 1.12, 0.28, 0.058);
-      this._combatNoise(920, 90, 0.94, 0.24, 0.08);
-      this._combatNoise(style.snapHz, 990, 0.88, 0.043, 0.06);
+      // Instant razor-sharp Great Slash air/steel cleave + tight punchy sub thump
+      var ctx = this.ctx;
+      var now = ctx.currentTime;
+      var ring = ctx.createOscillator();
+      var rg = ctx.createGain();
+      ring.type = 'triangle';
+      ring.frequency.setValueAtTime(jitter(1680, 0.04), now);
+      ring.frequency.exponentialRampToValueAtTime(640, now + 0.085);
+      rg.gain.setValueAtTime(0.0001, now);
+      rg.gain.linearRampToValueAtTime(0.14, now + 0.003);
+      rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      ring.connect(rg);
+      rg.connect(this.sfxBus);
+      ring.start(now);
+      ring.stop(now + 0.105);
+
+      this._actionTone(158, 42, 0.36, 0.155);
+      this._combatNoise(5400, 1250, 0.92, 0.052);
+      this._combatNoise(3200, 420, 0.96, 0.135, 0.006);
+      this._combatNoise(680, 110, 0.74, 0.125, 0.005);
     } else {
       var peak = style.sweepHz * pitch;
       this._combatNoise(rising ? 380 : peak, rising ? peak : 210, 0.74, kind === 'dashStrike' ? 0.18 : 0.135);
@@ -985,7 +1024,34 @@
 
   AudioEngine.prototype.playPogoOrb = function () {
     if (!this._allowAction('pogo', 0.1, 0.14)) return;
-    this._combatNoise(320, 1650, 0.48, 0.13);
+    this._combatNoise(320, 1650, 0.42, 0.12);
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    var bloop = ctx.createOscillator();
+    var bg = ctx.createGain();
+    bloop.type = 'sine';
+    bloop.frequency.setValueAtTime(jitter(390, 0.06), now);
+    bloop.frequency.exponentialRampToValueAtTime(jitter(980, 0.06), now + 0.068);
+    bg.gain.setValueAtTime(0.0001, now);
+    bg.gain.linearRampToValueAtTime(0.18, now + 0.008);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.082);
+    bloop.connect(bg);
+    bg.connect(this.sfxBus);
+    bloop.start(now);
+    bloop.stop(now + 0.09);
+
+    var pop = ctx.createOscillator();
+    var pg = ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(jitter(1120, 0.08), now + 0.045);
+    pop.frequency.exponentialRampToValueAtTime(jitter(1680, 0.08), now + 0.085);
+    pg.gain.setValueAtTime(0.0001, now + 0.045);
+    pg.gain.linearRampToValueAtTime(0.09, now + 0.052);
+    pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+    pop.connect(pg);
+    pg.connect(this.sfxBus);
+    pop.start(now + 0.045);
+    pop.stop(now + 0.105);
   };
 
   AudioEngine.prototype.playRespawn = function () {

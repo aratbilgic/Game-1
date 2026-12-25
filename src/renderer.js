@@ -863,8 +863,9 @@
       player.vy < -360 &&
       sp.prevVy - player.vy > 250;
 
-    var pogo = sp.pogoPending;
+    var pogo = sp.pogoPending || (player.lastPogoBounceId > 0 && player.lastPogoBounceId !== sp.lastPogoSeen);
     sp.pogoPending = false;
+    sp.lastPogoSeen = player.lastPogoBounceId || 0;
     if (pogo || wallJumpTriggered || airJumpTriggered) {
       sp.pogoFlipId = pogo ? player.attackId : null;
       sp.flipActive = true;
@@ -1002,11 +1003,11 @@
       var atkKind = player.attackKind;
       var atkDir = player.attackDir;
       // Opposite-direction Verlet whip impulse on ears & tail for full-body momentum!
-      var whipPower = atkKind === 'heavy' ? 4.4 : atkKind === 'combo3' || atkKind === 'spin' ? 3.6 : 2.5;
+      var whipPower = atkKind === 'heavy' ? 6.8 : atkKind === 'combo3' || atkKind === 'spin' ? 3.6 : 2.5;
       // Verlet stores the prior step's displacement, not a per-second velocity.
       var impulseScale = 60 * (sp.earFront.lastDt || dt);
-      var wxImp = -atkDir * whipPower * impulseScale * 0.58;
-      var wyImp = (atkKind === 'pogo' ? -whipPower * 0.65 : atkKind === 'uppercut' ? whipPower * 0.55 : -0.6) * impulseScale;
+      var wxImp = -atkDir * whipPower * impulseScale * (atkKind === 'heavy' ? 0.72 : 0.58);
+      var wyImp = (atkKind === 'pogo' ? -whipPower * 0.65 : atkKind === 'uppercut' ? whipPower * 0.55 : atkKind === 'heavy' ? -1.45 : -0.6) * impulseScale;
       var wi;
       for (wi = 1; wi < sp.earFront.length; wi++) {
         sp.earFront[wi].ox -= wxImp * (wi / sp.earFront.length);
@@ -1027,6 +1028,11 @@
       sp.flipAngle = 0;
       sp.flipRing = null;
       sp.flipArc.length = 0;
+    }
+    if (player.attackActive && player.attackKind === 'spin') {
+      var spinU = clamp(player.attackTimer / player.attackDuration, 0, 1);
+      sp.wheelTurn = 10 * Math.PI * spinU * (1.25 - spinU * 0.25);
+      sp.flipAngle = player.attackDir * sp.wheelTurn;
     }
 
     if (sp.flipRing) {
@@ -1130,6 +1136,8 @@
     sp.anchorY = groundAy + (wallAy - groundAy) * wb;
 
     var freeAngle = 0;
+    var heavySlash = 0;
+    var heavyFollow = 0;
     if (sp.state === 'bashLaunch') {
       var vAng = Math.atan2(player.vy, player.vx);
       if (sp.flipX < 0) {
@@ -1156,14 +1164,19 @@
       var rising = kind === 'heavy';
       var thrustBeat = Math.sin(Math.PI * phase);
       if (rising) {
-        coil = Math.sin(Math.PI * Math.min(1, phase / 0.32));
-        swing = Math.sin(Math.PI * clamp((phase - 0.15) / 0.85, 0, 1));
+        // Fluid 4-stage curve: brief explosive coil -> 45-deg depth slash -> shoulder follow-through -> recovery
+        coil = Math.sin(Math.PI * clamp(phase / 0.12, 0, 1)) * 0.55;
+        var slashU = clamp((phase - 0.04) / 0.36, 0, 1);
+        heavySlash = 1 - Math.pow(1 - slashU, 3);
+        heavyFollow = Math.sin(Math.PI * clamp((phase - 0.24) / 0.62, 0, 1));
+        var recover = 1 - Math.pow(clamp((phase - 0.60) / 0.40, 0, 1), 2);
+        swing = heavySlash * recover;
       }
       // Render-only lunge leaves the simulation anchor and platform collision untouched.
-      sp.anchorX += player.attackDir * (rising ? swing * 10 - coil * 4 : cyclone ? thrustBeat * 4 : swing * 5);
-      sp.anchorY += rising ? coil * 5 - swing * 4 : cyclone ? 2 * twist : 0;
+      sp.anchorX += player.attackDir * (rising ? swing * 11 - coil * 3.5 : cyclone ? 0 : swing * 5);
+      sp.anchorY += rising ? coil * 2.5 - swing * 1.5 : 0;
       var lean = rise ? -0.24 : plunge ? 0.63 : thrust ? 0.54 : wide ? 0.35 : 0.25;
-      freeAngle = player.attackDir * (rising ? coil * 0.49 - swing * 0.31 : cyclone ? twist * 0.15 : lean * (swing - coil * 0.72));
+      freeAngle = player.attackDir * (rising ? swing * 0.34 - coil * 0.16 : cyclone ? 0 : lean * (swing - coil * 0.72));
     } else if (sp.state === 'run') {
       // Energetic forward-leaning athletic 2-legged run (0.16 rad) deepening into gallop
       freeAngle = clamp(player.vx / 345, -1, 1) * (0.16 + 0.04 * sp.quadBlend);
@@ -1217,18 +1230,34 @@
       tFrX = tChestX - 5 - swing * 9 + coil * 12;
       tFrY = tChestY - 7 * stroke;
       if (rising) {
-        var sweepAngle = 2.36 - 3.026 * player.heavyTravel(player.attackTimer - player.attackStartup);
-        tFlX = tChestX + Math.cos(sweepAngle) * 17;
-        tFlY = tChestY + Math.sin(sweepAngle) * 18;
-        tFrX = tChestX - swing * 13;
-        tFrY = tChestY + swing * 9;
-        tHeadTilt = coil * 0.26 - swing * 0.3;
+        tHipX = 2.8 * swing - 2.5 * coil - 1.5;
+        tHipY = -14.2 + coil * 1.6;
+        tChestX = 2.0 + 10.0 * swing - 4.0 * coil;
+        tChestY = -22.2 + coil * 1.8 - 1.4 * heavyFollow;
+        tHeadX = 4.2 + 12.0 * swing - 3.5 * coil;
+        tHeadY = -30.2 + coil * 1.4 - 1.0 * heavyFollow;
+        tArch = 4.6 * swing - 2.5 * coil;
+        tHeadTilt = coil * 0.22 - swing * 0.18;
+        var armAng = lerp(2.35, -0.78, heavySlash) - heavyFollow * 0.28;
+        tFlX = tChestX + Math.cos(armAng) * 20;
+        tFlY = tChestY + Math.sin(armAng) * 18;
+        tFrX = tChestX - 15.5 * swing - 3.5 * heavyFollow + 4 * coil;
+        tFrY = tChestY - 6.5 * heavyFollow + 3 * coil;
+        tBlX = -12.5 * swing - 4;
+        tBrX = 10.5 * swing + 4;
       } else if (cyclone) {
-        tFlX = 18 * twist; tFrX = -tFlX;
-        tFlY = -23 + 5 * Math.cos(phase * Math.PI * 6);
-        tFrY = -44 - tFlY;
-        tHeadX = 5 * twist; tChestX = 3 * twist;
-        tBlX = -9 * twist; tBrX = 9 * twist;
+        tHipX = -4.5;
+        tHipY = -14.5;
+        tChestX = 2.5;
+        tChestY = -19.5;
+        tHeadX = 5.5;
+        tHeadY = -24.5;
+        tArch = 6.2;
+        tHeadTilt = 0.38;
+        tFlX = 6.5;  tFlY = -14.0;
+        tFrX = 3.5;  tFrY = -15.5;
+        tBlX = -4.5; tBlY = -10.5;
+        tBrX = -1.0; tBrY = -11.5;
       } else if (plunge || kind === 'uppercut') {
         var vertical = plunge ? 1 : -1;
         tFlX = 6 + 10 * (1 - cut);
@@ -1525,14 +1554,32 @@
       tBrX = 3.4;                      tBrY = 0;
     }
 
-    if (player.chargeSource === 'heavy' && !player.attackActive) {
-      var tension = player.chargeProgress();
-      tHipY += tension * 2;
-      tChestX -= tension * 4;
-      tHeadX -= tension * 3;
-      tHeadTilt += tension * 0.16;
-      tFlX -= tension * 12;
-      tFlY += tension * 5;
+    var heavyCharging = player.chargeSource === 'heavy' && !player.attackActive;
+    var heavyTension = 0;
+    if (heavyCharging) {
+      var rawT = player.chargeProgress();
+      heavyTension = rawT * rawT * (3 - 2 * rawT);
+      var vib = player.chargeReady ? Math.sin(this._realTime * 58) * 0.75 : 0;
+      // Blend upper-body energy-gathering coil without disturbing walking/jumping leg strides
+      tHipX -= heavyTension * 2.2;
+      tHipY += heavyTension * 2.4;
+      tChestX -= heavyTension * 5.2 + vib * 0.5;
+      tChestY += heavyTension * 2.2;
+      tHeadX -= heavyTension * 4.2 - vib * 0.4;
+      tHeadY += heavyTension * 1.6;
+      tArch -= heavyTension * 2.6;
+      tHeadTilt += heavyTension * 0.18;
+      tFlX = lerp(tFlX, tChestX - 3.5 + vib, heavyTension * 0.9);
+      tFlY = lerp(tFlY, tChestY + 5.5, heavyTension * 0.9);
+      tFrX = lerp(tFrX, tChestX + 5.5, heavyTension * 0.65);
+      tFrY = lerp(tFrY, tChestY + 6.5, heavyTension * 0.65);
+    } else if (player.chargeSource && !player.attackActive) {
+      var gather = player.chargeProgress();
+      tHipY += gather * 2.4;
+      tChestY += gather * 2.8;
+      tHeadY += gather * 3.2;
+      tArch += gather * 2.6;
+      tHeadTilt += gather * 0.14;
     }
 
     // Transfer weight through the shoulders while the feet stay planted.
@@ -1551,7 +1598,7 @@
 
     if (sp.impact) {
       sp.impact.age += dt;
-      if (sp.impact.age > 0.14) sp.impact = null;
+      if (sp.impact.age > (sp.impact.type === 'heavy' ? 0.18 : 0.14)) sp.impact = null;
     }
     var recoil = sp.recoil || 0;
     tChestX -= recoil * 3.8;
@@ -1677,10 +1724,21 @@
     // Ear desired world direction
     var earDirX, earDirY, earStiff, earGrav;
     if (player.attackActive && (cyclone || rising)) {
-      earDirX = facingSign * (cyclone ? -twist : -0.75);
-      earDirY = cyclone ? -0.55 : -0.8 + swing;
-      earStiff = 1380;
+      if (cyclone) {
+        earDirX = -Math.sin(sp.flipAngle) * facingSign;
+        earDirY = Math.cos(sp.flipAngle);
+        earStiff = 1500;
+      } else {
+        earDirX = -facingSign * 0.97;
+        earDirY = -0.18 - 0.18 * heavyFollow;
+        earStiff = 1620;
+      }
       earGrav = 0;
+    } else if (heavyCharging) {
+      earDirX = -facingSign * (0.85 + 0.12 * heavyTension);
+      earDirY = -0.35 + 0.15 * heavyTension;
+      earStiff = 680 + 420 * heavyTension;
+      earGrav = 20;
     } else if (highEnergy) {
       earDirX = vDirX;
       earDirY = vDirY;
@@ -1723,25 +1781,31 @@
     var earSpread = sp.state === 'idle' || sp.state === 'apex' ? 0.36 : 0.09;
     this._stepVerletChain(sp.earBack, earBRoot.x, earBRoot.y, 4.8, earGrav, earWindX * 0.9, earWindY * 0.9, earDirX + facingSign * earSpread, earDirY - 0.15, earStiff * 0.92, 0.83, dt);
 
-    // Blend the live Verlet chain into a coil, then unwind back to the moving tail.
+    // During left-click charge, keep tail extending behind the body; spin uses outward orbital tail.
     var rolling = player.attackActive && player.attackKind === 'spin';
-    var windingTail = player.chargeSource && player.chargeSource !== 'heavy';
-    var growth = windingTail ? clamp((player.chargeProgress() - 0.16) / 0.84, 0, 1) : 0;
-    if (rolling) growth = Math.min(1, (player.attackDuration - player.attackTimer) / 0.064);
-    var target = growth * growth * (3 - 2 * growth);
-    sp.coil = lerp(sp.coil || 0, target, 1 - Math.exp(-dt * (rolling ? 63 : 31)));
-    if (sp.coil < 0.01) sp.coil = 0;
-    if (rolling) {
-      var turnTime = player.attackTimer / player.attackDuration;
-      sp.wheelTurn = 6 * Math.PI * turnTime * (1.3 - turnTime * 0.3);
-    } else if (!sp.coil || windingTail) sp.wheelTurn = 0;
+    var windingTail = player.chargeSource && player.chargeSource !== 'heavy' && !player.attackActive;
+    sp.coil = 0;
+    if (!rolling) sp.wheelTurn = 0;
 
     // Tail desired world direction (7 Verlet nodes)
     var tailDirX, tailDirY, tailStiff, tailGrav;
-    if (player.attackActive && (cyclone || rising)) {
-      tailDirX = facingSign * (cyclone ? -Math.cos(phase * Math.PI * 6) : -1);
-      tailDirY = cyclone ? -0.4 + twist * 0.55 : coil - swing;
-      tailStiff = 1280;
+    var tailSegLen = 5.4;
+    if (windingTail) {
+      var chargeP = player.chargeProgress();
+      tailSegLen = 5.4 + 2.1 * chargeP;
+      tailDirX = -facingSign * 0.96;
+      tailDirY = -0.26 + Math.sin(this._realTime * 15) * 0.09 * chargeP;
+      tailStiff = 680 + 380 * chargeP;
+      tailGrav = 12;
+    } else if (heavyCharging) {
+      tailDirX = -facingSign * 0.97;
+      tailDirY = -0.18 + Math.sin(this._realTime * 18) * 0.08 * heavyTension;
+      tailStiff = 620 + 420 * heavyTension;
+      tailGrav = 18;
+    } else if (player.attackActive && (cyclone || rising)) {
+      tailDirX = facingSign * (cyclone ? -Math.cos(phase * Math.PI * 6) : -0.98);
+      tailDirY = cyclone ? -0.4 + twist * 0.55 : -0.10 + 0.16 * heavyFollow;
+      tailStiff = 1480;
       tailGrav = 0;
     } else if (highEnergy) {
       tailDirX = vDirX;
@@ -1781,7 +1845,7 @@
     var tailWaveY = Math.cos(this._realTime * 3.1 - 0.8) * (sp.state === 'idle' ? 68 : 32);
     var tailWindX = breezeX + tailWaveX - player.vx * 0.58;
     var tailWindY = breezeY + tailWaveY + updraftY + fallLiftY - player.vy * 0.34;
-    this._stepVerletChain(sp.tail, tailRoot.x, tailRoot.y, 5.4, tailGrav, tailWindX, tailWindY, tailDirX, tailDirY, tailStiff, 0.85, dt);
+    this._stepVerletChain(sp.tail, tailRoot.x, tailRoot.y, tailSegLen, tailGrav, tailWindX, tailWindY, tailDirX, tailDirY, tailStiff, 0.85, dt);
 
     // 10. Somersault arc samples during 360° flip
     if (sp.flipActive) {
@@ -2010,9 +2074,17 @@
     ctx.fill();
   };
 
-  Renderer.prototype.showImpact = function (x, y, type) {
+  Renderer.prototype.showImpact = function (x, y, type, dx, dy) {
     if (type === 'pogo') this._spirit.pogoPending = true;
-    this._spirit.impact = { x: x, y: y, age: 0, size: type === 'heavy' ? 40 : 27 };
+    var ang = (dx || dy) ? Math.atan2(dy || 0, dx || 0) : -0.65;
+    this._spirit.impact = {
+      x: x,
+      y: y,
+      age: 0,
+      type: type,
+      angle: ang,
+      size: type === 'heavy' ? 44 : type === 'spin' ? 32 : 28
+    };
     this._spirit.recoil = type === 'heavy' ? 1.35 : type === 'pogo' ? 0.35 : 0.85;
   };
 
@@ -2254,14 +2326,13 @@
     bctx.fill();
 
     // Flowing Verlet tail & near limbs merged cleanly with ZERO outlines!
-    if (!sp.coil) {
+    var spinning = player.attackActive && player.attackKind === 'spin';
+    if (!spinning) {
       var tailGrad = bctx.createLinearGradient(sp.tail[0].x, sp.tail[0].y, sp.tail[sp.tail.length - 1].x, sp.tail[sp.tail.length - 1].y);
       tailGrad.addColorStop(0, coreFill);
       tailGrad.addColorStop(0.65, '#a1dcff');
       tailGrad.addColorStop(1, '#59f4ef');
       this._drawVerletChain(bctx, sp.tail, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
-    } else {
-      drawThornTail(ctx, sp, player);
     }
 
     this._drawSeamlessLimb(bctx, blRoot, blJoint, blPaw, 3.85, 2.55, 1.8, coreFill);
@@ -2332,27 +2403,87 @@
       ctx.save();
       ctx.translate(bufCx, bufCy);
       for (var blur = 1; blur <= 2; blur++) {
-        ctx.globalAlpha = (0.23 / blur) * Math.sin(Math.PI * player.attackTimer / player.attackDuration);
-        ctx.rotate(-player.attackDir * 0.38);
-        ctx.drawImage(this._spiritBuf, -64 - blur * 4 * player.attackDir, -64, 128, 128);
+        ctx.globalAlpha = (0.26 / blur) * Math.sin(Math.PI * player.attackTimer / player.attackDuration);
+        ctx.rotate(-player.attackDir * 0.45);
+        ctx.drawImage(this._spiritBuf, -64 - blur * 7 * player.attackDir, -64, 128, 128);
       }
       ctx.restore();
     }
     ctx.drawImage(this._spiritBuf, bufCx - 64, bufCy - 64, 128, 128);
+    if (spinning) drawSpinThornTail(ctx, sp, player);
 
-    if (player.chargeSource && player.chargeTime >= 0.09) drawCharge(ctx, player);
-    if (player.attackActive) drawWindCut(ctx, player);
+    if (player.chargeSource && player.chargeTime >= 0.09) drawCharge(ctx, player, this._lowEffects);
+    if (player.attackActive) drawWindCut(ctx, player, this._lowEffects);
     if (sp.impact) {
       var hit = sp.impact;
-      var fade = hit.age / 0.14;
+      var style = window.Game.Config.attackStyle;
+      var isHeavyHit = hit.type === 'heavy';
+      var dur = isHeavyHit ? 0.18 : 0.14;
+      var fade = clamp(hit.age / dur, 0, 1);
+      var inv = 1 - fade;
+      var expand = 0.55 + 0.55 * Math.sin(Math.min(1, fade * 1.6) * Math.PI * 0.5);
+      var sliceLen = hit.size * (isHeavyHit ? 2.75 : 1.85) * expand;
+      var sliceW = (isHeavyHit ? 5.6 : 3.6) * inv * inv;
       ctx.save();
       ctx.translate(hit.x, hit.y);
-      ctx.rotate(-0.65);
-      ctx.globalAlpha = (1 - fade) * (1 - fade);
-      for (var ray = 0; ray < 8; ray++) {
-        var reach = hit.size * (ray % 4 === 0 ? 1.7 : ray % 2 ? 0.46 : 1.05);
-        windShard(ctx, reach * fade, 0, reach, -2, 3 * (1 - fade));
-        ctx.rotate(Math.PI / 4);
+      // Short central impact flash
+      if (fade < 0.55) {
+        var fA = 1 - fade / 0.55;
+        ctx.globalAlpha = fA * 0.85;
+        ctx.fillStyle = style.edge;
+        ctx.beginPath();
+        ctx.arc(0, 0, hit.size * (isHeavyHit ? 0.44 : 0.32) * (0.6 + 0.6 * fade), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = style.core;
+        ctx.beginPath();
+        ctx.arc(0, 0, hit.size * (isHeavyHit ? 0.24 : 0.17) * fA, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Sharp directional hit-slice aligned with the strike axis
+      ctx.rotate(hit.angle || -0.65);
+      ctx.globalAlpha = inv * (isHeavyHit ? 1 : 0.92);
+      ctx.beginPath();
+      ctx.moveTo(-sliceLen, 0);
+      ctx.lineTo(0, -sliceW * 1.55);
+      ctx.lineTo(sliceLen, 0);
+      ctx.lineTo(0, sliceW * 1.55);
+      ctx.closePath();
+      ctx.strokeStyle = style.outline;
+      ctx.lineWidth = isHeavyHit ? 2.2 : 1.6;
+      ctx.stroke();
+      ctx.fillStyle = style.edge;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(-sliceLen * 0.94, 0);
+      ctx.lineTo(0, -sliceW * 0.72);
+      ctx.lineTo(sliceLen * 0.94, 0);
+      ctx.lineTo(0, sliceW * 0.72);
+      ctx.closePath();
+      ctx.fillStyle = style.core;
+      ctx.fill();
+
+      // Secondary crisp perpendicular cross-glint
+      var crossLen = sliceLen * (isHeavyHit ? 0.38 : 0.32);
+      var crossW = sliceW * 0.75;
+      ctx.beginPath();
+      ctx.moveTo(0, -crossLen);
+      ctx.lineTo(crossW, 0);
+      ctx.lineTo(0, crossLen);
+      ctx.lineTo(-crossW, 0);
+      ctx.closePath();
+      ctx.fillStyle = style.core;
+      ctx.fill();
+
+      // Flanking directional glint shards
+      ctx.globalAlpha = inv * inv;
+      for (var ray = 0; ray < 4; ray++) {
+        var angOff = (ray < 2 ? 0.34 : -0.34) + (ray % 2 ? Math.PI : 0);
+        ctx.save();
+        ctx.rotate(angOff);
+        var reach = hit.size * (isHeavyHit ? 1.35 : 0.95);
+        windShard(ctx, reach * (0.25 + 0.55 * fade), 0, reach * 0.75 * inv, 0, (isHeavyHit ? 2.6 : 1.9) * inv);
+        ctx.restore();
       }
       ctx.restore();
     }
@@ -2415,67 +2546,103 @@
     ctx.fill();
   }
 
-  // Draw in world space so the thorn tips can extend beyond the sprite buffer.
+  // Outward orbital thorny tail band drawn cleanly OUTSIDE the spinning spirit body.
   var coilPoints = new Float32Array(66);
-  function drawThornTail(ctx, sp, p) {
+  function drawSpinThornTail(ctx, sp, p) {
     var style = window.Game.Config.attackStyle;
-    var power = sp.coil;
-    var dir = p.attackActive ? p.attackDir : p.facing;
-    var root = sp.tail[0];
-    var cx = p.x + p.w / 2, cy = p.y + p.h / 2;
-    var turn = sp.wheelTurn || 0;
-    var radius = 39 + 9 * power + (turn ? 2 * Math.sin(turn) : 0);
+    var age = Math.max(0, p.attackTimer - p.attackStartup);
+    var duration = Math.max(0.01, p.attackDuration - p.attackStartup);
+    var uAge = clamp(age / duration, 0, 1);
+    var fade = 1 - Math.pow(uAge, 3.2);
+    var entry = Math.min(1, age / 0.028);
+    var dir = p.attackDir;
+    var cx = p.x + p.w * 0.5;
+    var cy = p.y + p.h * 0.5;
+    var headAng = (sp.wheelTurn || 0) * 1.12;
+    var arcSpan = 4.65;
     ctx.save();
+    ctx.globalAlpha = fade;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.beginPath();
+
+    // Compute smooth outward orbital spine (r = 35..46px, strictly outside character torso)
     for (var i = 0; i <= 32; i++) {
-      var u = i / 32;
-      var idx = u * (sp.tail.length - 1);
-      var lo = Math.min(sp.tail.length - 2, Math.floor(idx));
-      var v = idx - lo;
-      var a = sp.tail[lo], b = sp.tail[lo + 1];
-      var angle = Math.PI + turn - u * (2.9 + 2.7 * power);
-      var f = Math.min(1, u * 4);
-      f = f * (2 - f);
-      var x = lerp(lerp(a.x, b.x, v), lerp(root.x, cx + dir * radius * Math.cos(angle), f), power);
-      var y = lerp(lerp(a.y, b.y, v), lerp(root.y, cy + radius * Math.sin(angle), f), power);
-      coilPoints[i * 2] = x;
-      coilPoints[i * 2 + 1] = y;
-      ctx.lineTo(x, y);
+      var u = i / 32; // 0 = trailing tail tip, 1 = leading whip head
+      var angle = headAng - (1 - u) * arcSpan;
+      var r = (35 + 11 * Math.sin(u * Math.PI * 0.85) + 2.2 * Math.sin(u * 9 + headAng)) * (0.86 + 0.14 * entry);
+      coilPoints[i * 2] = cx + dir * Math.cos(angle) * r;
+      coilPoints[i * 2 + 1] = cy + Math.sin(angle) * r;
     }
-    ctx.lineWidth = 5 + 5 * power;
+
+    // Build tapered thorny-tail ribbon polygon along the outer orbit
+    ctx.beginPath();
+    var side, k;
+    for (side = 1; side >= -1; side -= 2) {
+      for (k = 0; k <= 32; k++) {
+        var idx = side === 1 ? k : 32 - k;
+        var u = idx / 32;
+        var px = coilPoints[idx * 2], py = coilPoints[idx * 2 + 1];
+        var rx = px - cx, ry = py - cy;
+        var rl = Math.hypot(rx, ry) || 1;
+        var half = (4.6 * Math.pow(Math.sin(u * Math.PI), 0.65) + 0.6) * fade;
+        var ox = px + (rx / rl) * half * side;
+        var oy = py + (ry / rl) * half * side;
+        if (side === 1 && k === 0) ctx.moveTo(ox, oy);
+        else ctx.lineTo(ox, oy);
+      }
+    }
+    ctx.closePath();
+    ctx.lineWidth = 2.2;
     ctx.strokeStyle = style.outline;
     ctx.stroke();
-    ctx.lineWidth -= 2;
-    ctx.strokeStyle = style.edge;
-    ctx.stroke();
-    ctx.lineWidth *= 0.48;
+    ctx.fillStyle = style.edge;
+    ctx.fill();
+
+    // Crisp bright white inner tail core
+    ctx.beginPath();
+    for (k = 2; k <= 30; k++) {
+      if (k === 2) ctx.moveTo(coilPoints[k * 2], coilPoints[k * 2 + 1]);
+      else ctx.lineTo(coilPoints[k * 2], coilPoints[k * 2 + 1]);
+    }
+    ctx.lineWidth = 2.6 * fade;
     ctx.strokeStyle = style.core;
     ctx.stroke();
+
+    // Outward-pointing razor thorns around the exterior of the spinning tail belt
     ctx.lineJoin = 'bevel';
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.3;
     ctx.strokeStyle = style.outline;
-    for (var k = 8; k <= 31; k += 2) {
-      var size = clamp((power - (k - 8) * 0.026) * 2.45, 0, 1);
-      if (!size) continue;
-      var j = 2 * k;
-      var theta = Math.PI + turn - k / 32 * (2.9 + 2.7 * power);
-      var tip = theta - 0.14 * size;
-      var length = size * (k % 4 ? 13 : 9);
+    for (var t = 4; t <= 30; t += 2) {
+      var uT = t / 32;
+      var env = Math.sin(uT * Math.PI);
+      if (env < 0.2) continue;
+      var j = t * 2;
+      var px = coilPoints[j], py = coilPoints[j + 1];
+      var rx = px - cx, ry = py - cy;
+      var rl = Math.hypot(rx, ry) || 1;
+      var nx = rx / rl, ny = ry / rl;
+      // Tangent pointing backward along the tail so thorns sweep aerodynamically against the spin
+      var tx = coilPoints[j - 2] - coilPoints[j + 2];
+      var ty = coilPoints[j - 1] - coilPoints[j + 3];
+      var tl = Math.hypot(tx, ty) || 1;
+      tx /= tl;
+      ty /= tl;
+      var thornLen = (t % 4 ? 14.5 : 10.0) * env * entry;
+      var tipX = px + nx * thornLen + tx * 4.5 * env;
+      var tipY = py + ny * thornLen + ty * 4.5 * env;
       ctx.beginPath();
       ctx.moveTo(coilPoints[j - 2], coilPoints[j - 1]);
-      ctx.lineTo(coilPoints[j] + dir * Math.cos(tip) * length + dir * Math.sin(theta) * 6 * size,
-        coilPoints[j + 1] + Math.sin(tip) * length - Math.cos(theta) * 6 * size);
+      ctx.lineTo(tipX, tipY);
       ctx.lineTo(coilPoints[j + 2], coilPoints[j + 3]);
-      ctx.fillStyle = k % 4 ? style.core : '#a8f7f1';
+      ctx.closePath();
+      ctx.fillStyle = t % 4 ? style.core : '#a8f7f1';
       ctx.stroke();
       ctx.fill();
     }
     ctx.restore();
   }
 
-  function drawCharge(ctx, p) {
+  function drawCharge(ctx, p, lowEffects) {
     var heavy = p.chargeSource === 'heavy';
     var time = p.chargeTime;
     var power = p.chargeProgress();
@@ -2483,91 +2650,473 @@
     ctx.save();
     ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
     ctx.scale(p.facing, 1);
-    ctx.strokeStyle = style.edge;
-    ctx.lineWidth = p.chargeReady ? 1.7 : 1;
-    for (var i = 0; i < 5; i++) {
-      var u = (time * 3 + i / 5) % 1;
+    if (heavy) {
+      // Spiraling inward white & turquoise energy fibers + motes focusing into a glowing core
+      var coreX = -3;
+      var coreY = -1;
+      var streamCount = lowEffects ? 4 : 8;
+      var moteCount = lowEffects ? 4 : 10;
+      var rate = 2.0 + 1.35 * power;
+      ctx.lineCap = 'round';
+
+      // Soft glowing white-turquoise energy core (lighter blend, zero shadowBlur)
+      var coreR = lerp(16, 10, power) + (p.chargeReady ? Math.sin(time * 24) * 1.5 : 0);
       ctx.save();
-      ctx.globalAlpha = Math.sin(Math.PI * u) * power * 0.85;
-      if (heavy) {
-        ctx.translate(-66 + u * 54, 32 - u * 21 + (i - 2) * 5);
-        ctx.rotate(-0.65);
-      } else {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.16 + 0.24 * power;
+      ctx.fillStyle = 'rgba(75, 225, 240, 0.9)';
+      ctx.beginPath();
+      ctx.arc(coreX, coreY, coreR * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.22 + 0.34 * power;
+      ctx.fillStyle = 'rgba(150, 245, 255, 0.95)';
+      ctx.beginPath();
+      ctx.arc(coreX, coreY, coreR * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.35 + 0.55 * power;
+      ctx.fillStyle = style.core;
+      ctx.beginPath();
+      ctx.arc(coreX, coreY, coreR * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Contracting turquoise-white swirl arc as charge fills
+      if (!p.chargeReady) {
+        ctx.globalAlpha = 0.28 + 0.52 * power;
+        ctx.strokeStyle = 'rgba(150, 245, 255, 0.9)';
+        ctx.lineWidth = 1.2 + 0.9 * power;
+        ctx.beginPath();
+        ctx.arc(coreX, coreY, lerp(31, 13, power), time * 6.5, time * 6.5 + Math.PI * 1.45);
+        ctx.stroke();
+      }
+
+      // Curving inward white & turquoise energy fibers spiraling into the chest core
+      for (var h = 0; h < streamCount; h++) {
+        var hu = (time * rate + h / streamCount) % 1;
+        var inv = 1 - hu;
+        var envS = Math.sin(Math.PI * hu);
+        var baseAng = h * (Math.PI * 2 / streamCount) + time * (1.2 + 0.8 * power);
+        var r0 = 62 * inv + 7;
+        var r1 = Math.max(4, r0 - (15 + 15 * power) * envS);
+        var a0 = baseAng + inv * 1.05;
+        var aMid = baseAng + inv * 0.58 - 0.24;
+        var a1 = baseAng + inv * 0.18;
+        var sx = coreX + Math.cos(a0) * r0;
+        var sy = coreY + Math.sin(a0) * r0;
+        var mx = coreX + Math.cos(aMid) * ((r0 + r1) * 0.52);
+        var my = coreY + Math.sin(aMid) * ((r0 + r1) * 0.52);
+        var ex = coreX + Math.cos(a1) * r1;
+        var ey = coreY + Math.sin(a1) * r1;
+        var sAlpha = envS * (0.40 + 0.56 * power);
+
+        ctx.globalAlpha = sAlpha * 0.82;
+        ctx.strokeStyle = h % 2 ? 'rgba(120, 238, 250, 0.95)' : '#DCF8FF';
+        ctx.lineWidth = (1.7 + 1.3 * power) * envS;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(mx, my, ex, ey);
+        ctx.stroke();
+
+        ctx.globalAlpha = sAlpha;
+        ctx.strokeStyle = style.core;
+        ctx.lineWidth = Math.max(0.7, (0.85 + 0.65 * power) * envS);
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+
+      // Luminous inward-sucked white & turquoise motes
+      for (var m = 0; m < moteCount; m++) {
+        var mu = (time * (2.5 + 0.85 * power + 0.45 * (m % 3)) + m * 0.37) % 1;
+        var mInv = 1 - mu;
+        var mDist = 58 * mInv * mInv + 5;
+        var mAng = m * 2.39996 + time * 2.2 + mInv * 0.85;
+        ctx.globalAlpha = Math.sin(Math.PI * mu) * (0.45 + 0.52 * power);
+        ctx.fillStyle = m % 3 === 0 ? '#7ef3ff' : style.core;
+        ctx.beginPath();
+        ctx.arc(coreX + Math.cos(mAng) * mDist, coreY + Math.sin(mAng) * mDist,
+          (1.0 + (m % 3) * 0.45) * (0.55 + 0.45 * power), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = style.edge;
+      ctx.lineWidth = p.chargeReady ? 1.7 : 1;
+      for (var i = 0; i < 5; i++) {
+        var u = (time * 3 + i / 5) % 1;
+        ctx.save();
+        ctx.globalAlpha = Math.sin(Math.PI * u) * power * 0.85;
         ctx.scale(1, 0.52);
         ctx.rotate(time * 9 + i * 1.257);
         ctx.translate(34, 0);
         ctx.rotate(1.57);
+        ctx.beginPath();
+        ctx.moveTo(-16, 4);
+        ctx.quadraticCurveTo(0, -3, 11, 0);
+        ctx.stroke();
+        windShard(ctx, 6, 0, 11, 1, 1.25);
+        ctx.restore();
       }
-      ctx.beginPath();
-      ctx.moveTo(-16, 4);
-      ctx.quadraticCurveTo(0, -3, 11, 0);
-      ctx.stroke();
-      windShard(ctx, 6, 0, 11, 1, 1.25);
-      ctx.restore();
     }
     if (p.chargeReady) {
-      ctx.translate(heavy ? -16 : 0, heavy ? 11 : -26);
-      var flash = 1 + 2 * Math.max(0, 1 - (time - (heavy ? 0.4 : 0.42)) / 0.13);
+      var readyAge = Math.max(0, time - (heavy ? 0.4 : 0.64));
+      var rxC = heavy ? -3 : 0;
+      var ryC = heavy ? -1 : 0;
+      // Single crisp white flash + thin expanding turquoise-white ring when primed
+      if (readyAge < 0.25) {
+        var rt = readyAge / 0.25;
+        var ease = 1 - Math.pow(1 - rt, 3);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        if (heavy && readyAge < 0.11) {
+          var fProg = 1 - readyAge / 0.11;
+          ctx.globalAlpha = fProg * 0.88;
+          ctx.fillStyle = style.core;
+          ctx.beginPath();
+          ctx.arc(rxC, ryC, 24 * fProg + 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = (1 - rt) * 0.96;
+        ctx.strokeStyle = style.core;
+        ctx.lineWidth = (1 - rt) * (heavy ? 2.8 : 3.0);
+        ctx.beginPath();
+        ctx.arc(rxC, ryC, 12 + ease * 46, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = (1 - rt) * 0.78;
+        ctx.strokeStyle = 'rgba(110, 240, 255, 0.95)';
+        ctx.lineWidth = (1 - rt) * 2.2;
+        ctx.beginPath();
+        ctx.arc(rxC, ryC, 9 + ease * 36, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Pulsing luminous ready aura around the spirit while held primed
+      var pulse = Math.sin(readyAge * 15);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.48 + 0.22 * pulse;
+      ctx.strokeStyle = style.core;
+      ctx.lineWidth = heavy ? 1.65 : 1.35;
+      ctx.beginPath();
+      ctx.arc(rxC, ryC, 22 + pulse * 2.2, 0, Math.PI * 2);
+      ctx.stroke();
+      if (heavy) {
+        ctx.globalAlpha = 0.34 - 0.12 * pulse;
+        ctx.strokeStyle = 'rgba(110, 240, 255, 0.95)';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.arc(rxC, ryC, 27 - pulse * 1.6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.translate(rxC, heavy ? ryC : -26);
+      var flash = 1 + 2.3 * Math.max(0, 1 - readyAge / 0.13);
       ctx.scale(flash, flash);
+      ctx.globalAlpha = heavy ? Math.max(0.6, 1 - readyAge * 2.0) : 1;
       for (var j = 0; j < 4; j++) {
         ctx.rotate(Math.PI / 2);
-        windShard(ctx, -2, 0, 10, 0, 2);
+        windShard(ctx, -2, 0, heavy ? 13 : 10, 0, heavy ? 1.85 : 2);
       }
     }
     ctx.restore();
   }
 
-  // A strip along the cube diagonal. Each edge has its own depth and perspective.
-  function drawDiagonal(ctx, p, age, duration) {
-    var style = window.Game.Config.attackStyle;
-    var fade = Math.max(0, 1 - Math.pow(age / duration, 3));
-    ctx.lineJoin = 'bevel';
-    for (var layer = 3; layer >= 0; layer--) {
-      var clock = age - layer * 0.014;
-      if (clock <= 0) continue;
-      var front = p.heavyTravel(clock);
-      var back = p.heavyTravel(clock - 0.135);
-      var taper = Math.min(1, (front - back) * 1.65);
-      var offset = layer === 3 ? -36 : layer === 2 ? 27 : layer === 1 ? -23 : 0;
-      ctx.beginPath();
-      for (var side = 1; side >= -1; side -= 2) {
-        for (var i = 0; i <= 20; i++) {
-          var u = side === 1 ? i / 20 : 1 - i / 20;
-          var t = back + (front - back) * u;
-          var bend = Math.sin(Math.PI * u);
-          var width = (layer ? 3 : 11) * bend * (1.35 - 0.85 * u) * fade * taper;
-          var lateral = offset * 0.86 + 13 * bend * taper + width * side;
-          var depth = layer * 6 + 19 * bend * taper - side * width * 0.65;
-          var scale = p.heavyScale(t, depth);
-          var x = (-18 + 168 * t + lateral) * scale;
-          var y = (19 - 132 * t + lateral) * scale;
-          if (side === 1 && !i) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-      }
-      ctx.closePath();
-      ctx.globalAlpha = fade * (layer ? 0.78 : 1);
-      if (!layer) {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = style.outline;
-        ctx.stroke();
-      }
-      ctx.fillStyle = layer ? style.edge : style.core;
-      ctx.fill();
+  // Pre-allocated tilted 3D C-crescent Great Slash buffers (zero per-frame allocations)
+  var GS_STEPS = 28;
+  var GS_FOCAL = 270;
+  var gsSpineX = new Float32Array(GS_STEPS + 1);
+  var gsSpineY = new Float32Array(GS_STEPS + 1);
+  var gsNormX = new Float32Array(GS_STEPS + 1);
+  var gsNormY = new Float32Array(GS_STEPS + 1);
+  var gsEnv = new Float32Array(GS_STEPS + 1);
+  var gsPersp = new Float32Array(GS_STEPS + 1);
+  var gsShockX = new Float32Array(GS_STEPS + 1);
+  var gsShockY = new Float32Array(GS_STEPS + 1);
+
+  function fillGreatBand(ctx, outOff, inOff, thin) {
+    var i, e;
+    ctx.beginPath();
+    for (i = 0; i <= GS_STEPS; i++) {
+      e = gsEnv[i] * thin;
+      var ox = gsSpineX[i] + gsNormX[i] * outOff * e;
+      var oy = gsSpineY[i] + gsNormY[i] * outOff * e;
+      if (i === 0) ctx.moveTo(ox, oy);
+      else ctx.lineTo(ox, oy);
     }
-    ctx.rotate(-Math.atan2(132, 168));
-    for (var n = 0; n < 20; n++) {
-      var life = (age - n * 0.008) / 0.15;
-      if (life <= 0 || life >= 1) continue;
-      var travel = p.heavyTravel(n * 0.008);
-      var size = p.heavyScale(travel, n % 4 * 12);
-      ctx.globalAlpha = Math.sin(life * Math.PI) * fade;
-      windShard(ctx, (travel * 214 - 26 + life * 58) * size, (n * 23 % 79 - 36) * size,
-        (12 + n % 4 * 6) * size, 1, 1.5 * size);
+    for (i = GS_STEPS; i >= 0; i--) {
+      e = gsEnv[i] * thin;
+      ctx.lineTo(gsSpineX[i] - gsNormX[i] * inOff * e, gsSpineY[i] - gsNormY[i] * inOff * e);
     }
+    ctx.closePath();
+    ctx.fill();
   }
 
-  function drawWindCut(ctx, p) {
+  function strokeGreatFiber(ctx, startIdx, endIdx, radOff, thin) {
+    var i, e;
+    ctx.beginPath();
+    for (i = startIdx; i <= endIdx; i++) {
+      e = gsEnv[i] * thin;
+      var x = gsSpineX[i] + gsNormX[i] * radOff * e;
+      var y = gsSpineY[i] + gsNormY[i] * radOff * e;
+      if (i === startIdx) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Hollow Knight Great Slash reference: luminous glowing white-turquoise 3D tilted C/boomerang crescent
+  // wrapping around the spirit inside its hollow center (NO dark outline, NO shadowBlur, zero allocations).
+  function drawGreatSlash(ctx, p, age, duration, lowEffects) {
+    var style = window.Game.Config.attackStyle;
+    var u = clamp(age / duration, 0, 1);
+    var open = clamp(age / 0.035, 0, 1);
+    var snap = 1 - Math.pow(1 - open, 3);
+    var fade = Math.max(0, 1 - Math.pow(u, 2.2));
+    var thin = Math.pow(Math.max(0, 1 - u), 1.18);
+    if (fade <= 0.01) return;
+
+    var rx = (88 + 10 * u) * (0.82 + 0.18 * snap);
+    var ry = (38 + 4 * u) * (0.82 + 0.18 * snap);
+    var cx0 = 18 + 6 * u;
+    var cy0 = -12;
+    // Sweep from lower-back tail (+2.22 rad, behind feet) -> front nose (0) -> upper-back tail (-2.20 rad, over head)
+    var startAng = 2.22;
+    var endAng = -2.20;
+    var angSpan = endAng - startAng; // negative
+    var i, frac, ang, ca, sa, lx, ly, x3, y3, z3, persp;
+
+    // 1. Release detonation flash + tilted 3D shockwave ring (age < 0.08s)
+    if (age < 0.08) {
+      var bt = age / 0.08;
+      var bEase = 1 - Math.pow(1 - bt, 3);
+      var bInv = 1 - bt;
+      var sRx = 14 + bEase * 72;
+      var sRy = 10 + bEase * 36;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = bInv * bInv * 0.85;
+      ctx.fillStyle = 'rgba(110, 240, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(0, -4, 18 + bEase * 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = style.core;
+      ctx.beginPath();
+      ctx.arc(0, -4, 12 * bInv + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tilted 3D plane shockwave ellipse matching the Great Slash plane
+      for (i = 0; i <= GS_STEPS; i++) {
+        ang = (i / GS_STEPS) * Math.PI * 2;
+        lx = Math.cos(ang) * sRx;
+        ly = Math.sin(ang) * sRy;
+        x3 = 6 + lx - ly * 0.16;
+        y3 = -10 + ly - lx * 0.16;
+        z3 = -lx * 0.26 - ly * 0.58;
+        persp = GS_FOCAL / (GS_FOCAL + z3);
+        gsShockX[i] = x3 * persp;
+        gsShockY[i] = y3 * persp;
+      }
+      ctx.beginPath();
+      ctx.moveTo(gsShockX[0], gsShockY[0]);
+      for (i = 1; i <= GS_STEPS; i++) ctx.lineTo(gsShockX[i], gsShockY[i]);
+      ctx.closePath();
+      ctx.globalAlpha = bInv * 0.55;
+      ctx.strokeStyle = 'rgba(90, 232, 248, 0.95)';
+      ctx.lineWidth = Math.max(1.2, 5.2 * bInv);
+      ctx.stroke();
+      ctx.globalAlpha = bInv * 0.94;
+      ctx.strokeStyle = style.core;
+      ctx.lineWidth = Math.max(0.9, 2.4 * bInv);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Single-pass 3D tilted boomerang spine & outward normal computation (shared by all layers)
+    var tx, ty, tl, env, noseBoost;
+    for (i = 0; i <= GS_STEPS; i++) {
+      frac = i / GS_STEPS;
+      ang = startAng + frac * angSpan;
+      ca = Math.cos(ang);
+      sa = Math.sin(ang);
+      lx = rx * ca;
+      ly = ry * sa;
+      // ~26-30 deg upward-forward tilted 3D plane; front nose & lower arm closer (z<0), upper-back deeper (z>0)
+      x3 = cx0 + lx - ly * 0.16;
+      y3 = cy0 + ly - lx * 0.16;
+      z3 = -lx * 0.26 - ly * 0.58;
+      persp = GS_FOCAL / (GS_FOCAL + z3);
+      gsSpineX[i] = x3 * persp;
+      gsSpineY[i] = y3 * persp;
+      gsPersp[i] = persp;
+      // Needle-thin tails -> full voluminous front nose (~26-30px)
+      env = Math.pow(Math.sin(Math.PI * frac), 1.32);
+      noseBoost = 0.84 + 0.28 * (ca > 0 ? ca : 0);
+      gsEnv[i] = env * noseBoost * persp;
+    }
+    // Derive smooth outward screen normals directly from cached spine points (zero extra trig)
+    for (i = 0; i <= GS_STEPS; i++) {
+      var prev = i > 0 ? i - 1 : 0;
+      var next = i < GS_STEPS ? i + 1 : GS_STEPS;
+      tx = gsSpineX[next] - gsSpineX[prev];
+      ty = gsSpineY[next] - gsSpineY[prev];
+      tl = Math.hypot(tx, ty) || 1;
+      gsNormX[i] = -ty / tl;
+      gsNormY[i] = tx / tl;
+    }
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 3. Outer misty turquoise-cyan energy aura (lighter blend, zero dark outline, zero shadowBlur)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(75, 225, 240, 0.22)';
+    ctx.globalAlpha = fade;
+    fillGreatBand(ctx, 11.5, 36.0, thin);
+
+    ctx.fillStyle = 'rgba(150, 245, 255, 0.30)';
+    ctx.globalAlpha = fade;
+    fillGreatBand(ctx, 5.2, 27.5, thin);
+    ctx.restore();
+
+    // 4. Soft translucent inner fade skirt melting cleanly into the hollow space around the spirit
+    ctx.fillStyle = '#DCF8FF';
+    ctx.globalAlpha = fade * 0.28;
+    fillGreatBand(ctx, 1.8, 33.0, thin);
+
+    ctx.fillStyle = '#DCF8FF';
+    ctx.globalAlpha = fade * 0.68;
+    fillGreatBand(ctx, 1.0, 24.5, thin);
+
+    // 5. Voluminous pure blazing white core crescent body (#FFFFFF)
+    ctx.fillStyle = style.core;
+    ctx.globalAlpha = fade * 0.96;
+    fillGreatBand(ctx, 0.4, 16.5, thin);
+
+    // Extra hot white leading highlight right along the outer crescent lip
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = style.core;
+    ctx.globalAlpha = fade * 0.48;
+    fillGreatBand(ctx, 1.2, 7.5, thin);
+    ctx.restore();
+
+    // 6. Silky parallel motion / brushstroke fibers following bottom tail -> front nose -> upper tail
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var fiberCount = lowEffects ? 4 : 7;
+    for (var f = 0; f < fiberCount; f++) {
+      var ft = f / (fiberCount - 1); // 0..1 across radial band
+      var radOff = lerp(5.5, -26.0, ft) + Math.sin(f * 2.1 + u * 5) * 1.4;
+      var trim = Math.floor((f % 3) + u * 3);
+      var sIdx = Math.min(GS_STEPS - 4, trim);
+      var eIdx = Math.max(sIdx + 2, GS_STEPS - Math.floor(((f + 1) % 3) + u * 2));
+      ctx.strokeStyle = f % 2 === 0 ? style.core : 'rgba(155, 246, 255, 0.92)';
+      ctx.lineWidth = Math.max(0.65, (f % 3 === 0 ? 2.0 : 1.15) * thin);
+      ctx.globalAlpha = fade * (f % 2 === 0 ? 0.68 : 0.48);
+      strokeGreatFiber(ctx, sIdx, eIdx, radOff, thin);
+    }
+    ctx.restore();
+
+    // 7. Delicate dissolving turquoise-white sparks & fine wind streaks peeling off the arc
+    var sparkStep = lowEffects ? 7 : 4;
+    for (i = 2; i <= GS_STEPS - 2; i += sparkStep) {
+      var run = clamp((u - (i % 3) * 0.04) * 1.65, 0, 1);
+      var pS = gsPersp[i];
+      var sx = gsSpineX[i] + gsNormX[i] * (4 + 14 * run) * pS;
+      var sy = gsSpineY[i] + gsNormY[i] * (4 + 14 * run) * pS;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(Math.atan2(gsNormX[i], -gsNormY[i]));
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = fade * (1 - run * 0.5) * 0.85;
+      ctx.fillStyle = i % 2 ? style.core : '#8af4ff';
+      var sl = (16 + (i % 4) * 6) * pS * (1 - run * 0.45);
+      var sw = 1.2 * thin * pS;
+      ctx.beginPath();
+      ctx.moveTo(-sl * 0.4, 0);
+      ctx.lineTo(0, -sw);
+      ctx.lineTo(sl * 0.6, 0);
+      ctx.lineTo(0, sw);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function flatSlashLayer(ctx, p, age, rx, ry, width, trail, layer) {
+    if (age <= 0) return;
+    var style = window.Game.Config.attackStyle;
+    var count = layer ? 12 : 20;
+    var span = Math.min(age, trail);
+    var strength = Math.min(1, age / 0.04);
+    for (var i = 0; i <= count; i++) {
+      var u = i / count;
+      var a = sweepAngle(p, age - span * (1 - u));
+      var grow = 0.78 + 0.22 * strength - 0.24 * (1 - u) * (1 - u);
+      var wobble = layer ? 2.5 * Math.sin(6 * u + age * 26 + layer) : 0;
+      var ca = Math.cos(a), sa = Math.sin(a);
+      var cx = ca * (rx * grow + wobble);
+      var cy = sa * (ry * grow + wobble * 0.4);
+      // True perpendicular normal in undistorted 1:1 space
+      var nx = ca * ry, ny = sa * rx;
+      var nl = Math.hypot(nx, ny) || 1;
+      nx /= nl;
+      ny /= nl;
+      var half = width * strength * u * Math.sqrt(1 - u) * 2.25;
+      var j = i * 4;
+      strokePoints[j] = cx + nx * half * 0.35;
+      strokePoints[j + 1] = cy + ny * half * 0.35;
+      strokePoints[j + 2] = cx - nx * half;
+      strokePoints[j + 3] = cy - ny * half;
+    }
+    ctx.beginPath();
+    ctx.moveTo(strokePoints[0], strokePoints[1]);
+    for (i = 4; i <= count * 4; i += 4) ctx.lineTo(strokePoints[i], strokePoints[i + 1]);
+    for (i = count * 4; i >= 0; i -= 4) ctx.lineTo(strokePoints[i + 2], strokePoints[i + 3]);
+    ctx.closePath();
+    if (!layer) {
+      ctx.strokeStyle = style.outline;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+    ctx.fillStyle = layer ? style.edge : style.core;
+    ctx.fill();
+  }
+
+  function spinVortexArc(ctx, radius, startAng, arcLen, maxWidth, outline) {
+    var style = window.Game.Config.attackStyle;
+    var steps = 16;
+    for (var i = 0; i <= steps; i++) {
+      var u = i / steps;
+      var a = startAng - arcLen * (1 - u);
+      var r = radius + Math.sin(u * Math.PI) * 2.5;
+      var half = maxWidth * u * Math.sqrt(1 - u) * 2.15;
+      var ca = Math.cos(a), sa = Math.sin(a);
+      var j = i * 4;
+      strokePoints[j] = ca * (r + half * 0.35);
+      strokePoints[j + 1] = sa * (r + half * 0.35);
+      strokePoints[j + 2] = ca * (r - half);
+      strokePoints[j + 3] = sa * (r - half);
+    }
+    ctx.beginPath();
+    ctx.moveTo(strokePoints[0], strokePoints[1]);
+    for (i = 4; i <= steps * 4; i += 4) ctx.lineTo(strokePoints[i], strokePoints[i + 1]);
+    for (i = steps * 4; i >= 0; i -= 4) ctx.lineTo(strokePoints[i + 2], strokePoints[i + 3]);
+    ctx.closePath();
+    if (outline) {
+      ctx.strokeStyle = style.outline;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+    ctx.fillStyle = outline ? style.core : style.edge;
+    ctx.fill();
+  }
+
+  function drawWindCut(ctx, p, lowEffects) {
     var k = p.attackKind;
     var age = p.attackTimer - p.attackStartup;
     var duration = p.attackDuration - p.attackStartup;
@@ -2579,20 +3128,13 @@
     ctx.globalCompositeOperation = 'source-over';
     ctx.lineJoin = 'bevel';
     if (age < 0) {
-      if (heavy) {
-        var pull = p.attackTimer / p.attackStartup;
-        ctx.rotate(0.63);
-        ctx.globalAlpha = pull;
-        windShard(ctx, 70 - 38 * pull, -7, 32, -6, 1.8);
-        windShard(ctx, 82 - 46 * pull, 3, 45, 3, 1);
-      }
       ctx.restore();
       return;
     }
     var u = age / duration;
     var fade = 1 - Math.pow(u, 3);
     if (heavy) {
-      drawDiagonal(ctx, p, age, duration);
+      drawGreatSlash(ctx, p, age, duration, lowEffects);
       ctx.restore();
       return;
     }
@@ -2613,42 +3155,89 @@
       return;
     }
 
+    if (spin) {
+      var baseSpin = age * 40;
+      // Sharp outer wind-vortex bands wrapping cleanly along the 38-50px outward thorny tail orbit
+      for (var arm = 0; arm < 3; arm++) {
+        var headAng = baseSpin + arm * 2.094;
+        var arcRadius = 40 + (arm % 2) * 6 + Math.sin(baseSpin * 0.5 + arm) * 2;
+        ctx.globalAlpha = fade * 0.74;
+        spinVortexArc(ctx, arcRadius + 4.5, headAng - 0.14, 1.85, 5.4 * fade, false);
+        ctx.globalAlpha = fade * 0.94;
+        spinVortexArc(ctx, arcRadius, headAng, 1.60, 7.2 * fade, true);
+      }
+      // Forward-rush slipstream wind shards streaming behind the outward thorny cyclone
+      for (var s = 0; s < 6; s++) {
+        var slip = (u * 1.9 + s * 0.19) % 1;
+        var sy = (s - 2.5) * 11.5;
+        ctx.globalAlpha = Math.sin(slip * Math.PI) * fade * 0.88;
+        windShard(ctx, -18 - slip * 54, sy, 28 + (s % 3) * 10, sy * -0.06, 2.0 * fade);
+      }
+      ctx.restore();
+      return;
+    }
+
     var flat = k === 'combo1' || k === 'combo2' || k === 'combo3' || k === 'air';
     if (flat) {
-      ctx.rotate(k === 'combo2' ? -0.18 : 0.12);
-      ctx.scale(1.12, 0.39);
-      ctx.globalAlpha = fade;
-      for (var streak = 0; streak < 6; streak++) {
-        var run = clamp((u - streak * 0.046) * 1.8, 0, 1);
-        windShard(ctx, run * 55, (streak * 19 % 47) - 21, (1 - run) * 46 + 13, -4, 2 * fade);
-      }
-    }
-    var reach = spin ? 63 : k === 'combo3' ? 76 : 61;
-    var width = spin ? 3.2 : 15;
-    var trail = spin ? 0.056 : duration * 0.62;
-    for (var arm = 0; arm < (spin ? 3 : 1); arm++) {
-      var clock = age - arm * 0.024;
-      var offset = arm * 2.094;
-      var radius = reach + (spin ? Math.sin(clock * 29 + arm) * 5 : 0);
-      for (var layer = 2; layer >= 1; layer--) {
-        ctx.globalAlpha = fade * (0.92 - layer * 0.14);
-        sweepLayer(ctx, p, clock - 0.014 * layer, offset, radius * (layer === 2 ? 1.07 : 1 - layer * 0.12),
-          width * (layer === 1 ? 0.36 : 0.13) * fade, trail, layer);
+      var isFinisher = k === 'combo3';
+      ctx.rotate(k === 'combo2' ? -0.15 : isFinisher ? 0.04 : k === 'air' ? 0.13 : 0.08);
+      var rx = isFinisher ? 78 : 62;
+      var ry = isFinisher ? 33 : 23;
+      var fWidth = isFinisher ? 14.2 : 10.5;
+      var fTrail = duration * (isFinisher ? 0.64 : 0.60);
+      for (var fl = 2; fl >= 1; fl--) {
+        ctx.globalAlpha = fade * (0.86 - fl * 0.15);
+        flatSlashLayer(ctx, p, age - 0.013 * fl, rx * (fl === 2 ? 1.07 : 0.90), ry * (fl === 2 ? 1.06 : 0.88),
+          fWidth * (fl === 1 ? 0.46 : 0.22) * fade, fTrail, fl);
       }
       ctx.globalAlpha = fade;
-      sweepLayer(ctx, p, clock, offset, radius, width * fade, trail, 0);
+      flatSlashLayer(ctx, p, age, rx, ry, fWidth * fade, fTrail, 0);
+      // Extra sharp gleaming tip flash on combo3 finisher
+      if (isFinisher) {
+        var tipA = sweepAngle(p, age);
+        var tipX = Math.cos(tipA) * rx;
+        var tipY = Math.sin(tipA) * ry;
+        ctx.save();
+        ctx.translate(tipX, tipY);
+        ctx.rotate(Math.atan2(Math.cos(tipA) * ry, -Math.sin(tipA) * rx) * 0.15);
+        ctx.globalAlpha = fade;
+        windShard(ctx, -8, 0, 34 * fade, 0, 2.8 * fade);
+        ctx.restore();
+      }
+      var streakCount = isFinisher ? 8 : 5;
+      for (var streak = 0; streak < streakCount; streak++) {
+        var run = clamp((u - streak * 0.038) * 1.9, 0, 1);
+        ctx.globalAlpha = fade * (1 - run * 0.42);
+        var spreadY = (streak - (streakCount - 1) * 0.5) * (isFinisher ? 7.5 : 8.5);
+        windShard(ctx, 10 + run * (rx * (isFinisher ? 0.82 : 0.65)), spreadY,
+          (1 - run) * (isFinisher ? 40 : 34) + (isFinisher ? 14 : 12),
+          k === 'combo2' ? -2.5 : 2.5, (isFinisher ? 1.95 : 1.55) * fade);
+      }
+      ctx.restore();
+      return;
     }
+
+    var reach = 61;
+    var width = 14;
+    var trail = duration * 0.62;
+    for (var layer = 2; layer >= 1; layer--) {
+      ctx.globalAlpha = fade * (0.92 - layer * 0.14);
+      sweepLayer(ctx, p, age - 0.014 * layer, 0, reach * (layer === 2 ? 1.07 : 1 - layer * 0.12),
+        width * (layer === 1 ? 0.36 : 0.13) * fade, trail, layer);
+    }
+    ctx.globalAlpha = fade;
+    sweepLayer(ctx, p, age, 0, reach, width * fade, trail, 0);
 
     // Fixed budget, analytic trajectories. No per-particle allocation or persistent emitters.
     ctx.fillStyle = style.edge;
     ctx.beginPath();
-    var total = spin ? 24 : 10;
+    var total = 10;
     for (var i = 0; i < total; i++) {
       var birth = i / total * duration * 0.69;
       var life = (age - birth) / (duration * 0.39);
       if (life <= 0 || life >= 1) continue;
-      var angle = sweepAngle(p, birth) + (spin ? i % 3 * 2.094 : 0);
-      var drift = life * (k === 'combo2' || k === 'uppercut' ? -1 : 1);
+      var angle = sweepAngle(p, birth);
+      var drift = life * (k === 'uppercut' ? -1 : 1);
       var dist = reach * (0.7 + (i % 5) * 0.053 + life * 0.32);
       var x = Math.cos(angle + drift) * dist, y = Math.sin(angle + drift) * dist;
       var len = (1 - life) * (i % 3 ? 0.09 : 0.31);
@@ -3650,6 +4239,7 @@
       ctx.fillRect(4, -9, 3, 5);
       ctx.restore();
     }
+    this._lowEffects = !!state.lowEffects;
     if (!state.lowEffects) this._drawSpiritLight(ctx, state.player);
     this._drawPlayer(ctx, state.player, colors);
 
@@ -5109,11 +5699,35 @@
       ctx.restore();
     }
 
-    // Sparks / dust dots
+    // Sparks / dust dots / translucent bubbles
     for (i = 0; i < particles.dots.length; i++) {
       var d = particles.dots[i];
       var dtPct = 1 - d.life / d.duration;
       ctx.save();
+      if (d.bubble) {
+        var prog = d.life / d.duration;
+        var br = d.size * (0.72 + prog * (0.45 + (d.grow || 0.25)));
+        var bAlpha = prog < 0.72 ? 0.88 : Math.max(0, (1 - prog) / 0.28) * 0.88;
+        ctx.globalAlpha = bAlpha;
+        ctx.fillStyle = 'rgba(180, 252, 255, 0.14)';
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = d.color || '#7cfaff';
+        ctx.lineWidth = Math.max(0.85, 1.35 * (1 - prog * 0.35));
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, br * 0.76, -Math.PI * 0.85, -Math.PI * 0.42);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.beginPath();
+        ctx.arc(d.x - br * 0.32, d.y - br * 0.32, Math.max(0.7, br * 0.2), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       ctx.globalAlpha = Math.max(0, dtPct);
       ctx.fillStyle = d.color;
       ctx.beginPath();

@@ -59,6 +59,45 @@
     this.spawnBurst(x, y, 5, 35, 125, style.edge, 0.6, 1.6, 0.12, 0.24);
   };
 
+  Particles.prototype.spawnBubblePop = function (x, y, color) {
+    var baseColor = color || '#7cfaff';
+    this.spawnRing(x, y, 8, 44, 0.28, 'rgba(155, 252, 255, 0.82)', 1.8);
+    this.spawnRing(x, y, 4, 28, 0.20, 'rgba(255, 255, 255, 0.88)', 1.2);
+    for (var i = 0; i < 11; i++) {
+      var angle = (i / 11) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      var speed = 42 + Math.random() * 118;
+      var spread = 4 + Math.random() * 8;
+      this.dots.push({
+        x: x + Math.cos(angle) * spread,
+        y: y + Math.sin(angle) * spread,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - (32 + Math.random() * 48),
+        size: 3 + Math.random() * 6,
+        grow: 0.24 + Math.random() * 0.24,
+        life: 0,
+        duration: 0.28 + Math.random() * 0.26,
+        color: i % 3 === 0 ? '#d8ffff' : baseColor,
+        drag: 3.1,
+        bubble: true
+      });
+    }
+    for (var j = 0; j < 8; j++) {
+      var dAngle = Math.random() * Math.PI * 2;
+      var dSpeed = 75 + Math.random() * 125;
+      this.dots.push({
+        x: x,
+        y: y,
+        vx: Math.cos(dAngle) * dSpeed,
+        vy: Math.sin(dAngle) * dSpeed - 24,
+        size: 1.0 + Math.random() * 1.3,
+        life: 0,
+        duration: 0.16 + Math.random() * 0.14,
+        color: j % 2 ? '#ffffff' : baseColor,
+        drag: 5.2
+      });
+    }
+  };
+
   Particles.prototype.spawnDust = function (x, y, dirX, count, color) {
     for (var i = 0; i < count; i++) {
       this.dots.push({
@@ -101,6 +140,7 @@
       var damp = Math.max(0, 1 - d.drag * dt);
       d.vx *= damp;
       d.vy *= damp;
+      if (d.bubble) d.vy -= 115 * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
     }

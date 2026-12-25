@@ -376,8 +376,7 @@
       po.timer = 0;
       po.pulse = 1.0;
       if (particles) {
-        particles.spawnBurst(po.x, po.y, 6, 95, 180, '#ffffff', 3, 5, 0.08, 0.14);
-        particles.spawnBurst(po.x, po.y, 10, 170, 290, '#64ffda', 1.8, 3.6, 0.13, 0.23);
+        particles.spawnBubblePop(po.x, po.y, '#7cfaff');
       }
       player.onAttackHit(po, 'pogo', camera, particles, callbacks);
       if (callbacks && callbacks.onPogoOrb) callbacks.onPogoOrb();

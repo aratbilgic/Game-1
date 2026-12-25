@@ -27,7 +27,11 @@
     }
     for (var i = 0; i < this.enemies.length; i++) {
       var enemy = this.enemies[i];
-      if (!enemy.hp || Math.abs(center.x - enemy.home.x) > 680) continue;
+      if (!enemy.hp) continue;
+      if (Math.abs(center.x - enemy.home.x) > 680) {
+        enemy.warning = 0;
+        continue;
+      }
       enemy.phase += dt;
       enemy.flash = Math.max(0, enemy.flash - dt);
       enemy.x = enemy.home.x + Math.sin(enemy.phase * 1.6) * enemy.home.range;
@@ -69,6 +73,9 @@
             enemy.cooldown = enemy.kind === 'boss' ? 1.25 : 2.2;
           }
         }
+      } else {
+        // Re-entry must start a full warning with a fresh aim.
+        enemy.warning = 0;
       }
       if (distance < enemy.radius + 10 && !enemy.flash && !player.dashTimer) player.hitHazard = true;
     }
@@ -78,14 +85,21 @@
       shot.y += shot.vy * dt;
       shot.life -= dt;
       var destroyed = attack && this.cutHitsCircle(attack, shot.x, shot.y, 6);
-      if (!destroyed && !player.dashTimer && Math.hypot(shot.x - center.x, shot.y - center.y) < 17) {
+      if (destroyed || shot.life <= 0 || this.isShotBlocked(shot)) {
+        this.shots.splice(j, 1);
+      } else if (!player.dashTimer && Math.hypot(shot.x - center.x, shot.y - center.y) < 17) {
         player.hitHazard = true;
       }
-      var blocked = this.platforms.some(function (p) {
-        return p.solid && shot.x >= p.x && shot.x <= p.x + p.w && shot.y >= p.y && shot.y <= p.y + p.h;
-      });
-      if (destroyed || shot.life <= 0 || blocked) this.shots.splice(j, 1);
     }
+  };
+
+  Level.prototype.isShotBlocked = function (shot) {
+    for (var i = 0; i < this.platforms.length; i++) {
+      var p = this.platforms[i];
+      if (p.solid && shot.x >= p.x && shot.x <= p.x + p.w &&
+          shot.y >= p.y && shot.y <= p.y + p.h) return true;
+    }
+    return false;
   };
 
   Level.prototype.fireVolley = function (enemy) {

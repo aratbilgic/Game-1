@@ -1,5 +1,40 @@
 # Aether Leap — proje rehberi
 
+## Stüdyo iş akışı
+
+- Her görevde yalnızca ilgili 1–2 rolü etkinleştir. Sadece görevle ilgili dosya ve işlevleri oku.
+- Küçük ve orta değişiklikleri doğrudan uygula. Yalnızca mimari değişiklik veya silme işlemi öncesinde onay iste.
+- Her değişiklikten sonra etkin roller ilgili QA kontrollerini yapar. Kısaca neyin test edildiğini, sonucu ve varsa test edilemeyenleri bildir.
+
+| Rol | Sorumluluk |
+| --- | --- |
+| Yönetmen (Tasarım) | Özelliği en küçük oynanabilir parçalara böl. Görev kapsamı dışına çıkma. |
+| Oynanış Programcısı | Fizik, kontroller, düşmanlar ve mekanikleri modüler geliştir. Çalışan mekanikleri koru. |
+| Arayüz & Sistemler | Menü, HUD, ses tetikleyicileri, kayıt, derleme ve yayın ayarlarını yönet. |
+| Görsel & Ses | `assets/` klasör düzenini koru. Eksik görsel efektleri, sesleri ve parçacıkları listele. |
+| QA / Test | Her oyun değişikliğinden sonra konsol hatalarını, kenar durumlarını ve etkilenen oynanışı kontrol et. |
+
+### Game Studios görev seçimi
+
+- Her görevde en yakın satırdan **bir uzman ve bir iş akışı** seç. `/` ile ayrılan adlar alternatiftir. İkinci uzmanı veya iş akışını yalnızca ayrı bir ihtiyaç varsa ekle. Basit sorular ve tek satırlık düzeltmeler için ek dosya okuma.
+- Kaynak dizin `C:/GameJam/Claude-Code-Game-Studios/.claude/` (Game Studios bağlantısı). Yalnızca seçilen `agents/<uzman>.md` ve `skills/<iş-akışı>/SKILL.md` dosyalarını gerektiğinde oku. Aynı görevde değişmeyen tanımları yeniden okuma.
+- Bunlar rol ve yöntem rehberleridir. Otomatik alt ajan başlatma. Ekip akışlarında yalnızca seçilen rolün ilgili adımlarını uygula. Tüm kataloğu, motor şablonlarını veya depo ağacını tarama. Kaynak erişilemezse yukarıdaki yerel rollerle devam et ve bunu kısaca bildir.
+
+| Görev | Uzman | İş akışı | İlk bakılacak yer |
+| --- | --- | --- | --- |
+| Özellik tasarımı ve kapsam | `game-designer` | `quick-design` / `scope-check` | İlgili mekanik ve mevcut kurallar |
+| Hareket, pogo, dash, duvar | `gameplay-programmer` | `balance-check` / `code-review` | `player.js`, gerekirse `input.js` veya `config.js` |
+| Saldırı, düşman, boss | `gameplay-programmer` / `ai-programmer` | `team-combat` | `player.js` / `encounters.js` |
+| Parkur, checkpoint, tehlike | `level-designer` | `team-level` | `level.js` |
+| Ruh animasyonu, paralaks, efekt | `technical-artist` | `team-polish` / `asset-audit` | `renderer.js`, `particles.js`, ilgili görsel |
+| Müzik, ses ve tetikleyiciler | `sound-designer` | `team-audio` | `audio.js`, ilgili `main.js` callback'i |
+| Menü, HUD, kayıt | `ui-programmer` | `team-ui` / `code-review` | İlgili HTML/CSS, `renderer.js` veya `main.js` |
+| FPS ve kamera akıcılığı | `performance-analyst` | `perf-profile` | Ölçümde yavaşlayan çizim veya güncelleme işlevi |
+| Hata ve regresyon testi | `qa-tester` | `bug-triage` / `smoke-check` | Hatayı üreten en kısa oyun adımı |
+| GitHub Pages ve yayın | `release-manager` | `release-checklist` | `index.html`, Git farkı ve yayın yolu |
+
+Tablo dışındaki görevlerde yalnızca ihtiyaç duyulan tanımı adıyla ara. Web, Canvas 2D ve saf JS kurallarını koru. Aşağıdaki doğrulama adımlarından etkilenenleri uygula. Sonuçta değişiklik, dosyalar ve test sonucunu kısaca bildir. Açık talep olmadan commit veya push yapma.
+
 ## Çalıştırma ve teknik yapı
 
 Bu proje, atmosferik bir 2D parkur/aksiyon oyunudur. Saf JavaScript, HTML5 Canvas 2D, CSS ve Web Audio API kullanır. Paket yöneticisi, harici bağımlılık, derleme adımı veya test çatısı yoktur. `index.html` doğrudan tarayıcıda açılabilir; geliştirmede herhangi bir statik HTTP sunucusuyla da sunulabilir. Dizin yapısı GitHub Pages üzerinde statik sunuma uygundur.

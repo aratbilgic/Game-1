@@ -172,8 +172,8 @@
       onAttack: function (kind) {
         audio.playAttack(kind);
       },
-      onSpiritImpact: function (x, y, type) {
-        renderer.showImpact(x, y, type);
+      onSpiritImpact: function (x, y, type, dx, dy) {
+        renderer.showImpact(x, y, type, dx, dy);
         audio.playImpact(type);
       },
       onChargeReady: function (isHeavy) {
