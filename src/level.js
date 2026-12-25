@@ -9,6 +9,11 @@
     return dx * dx + dy * dy <= r * r;
   }
 
+  function cutHitsCircle(atk, x, y, radius) {
+    var dx = Math.max(0, Math.abs(atk.cx - x) - (atk.halfSpan || 0));
+    return Math.hypot(dx, atk.cy - y) <= atk.radius + radius;
+  }
+
   function Level() {
     this.spawn = { x: 80, y: 484 };
     this.killY = 760;
@@ -18,7 +23,7 @@
       { id: 0, palette: 0, startX: -100, endX: 2250, name: 'UYANIŞ PİSTİ', sub: 'Bölge I · 2→4 Ayak & Kombo' },
       { id: 1, palette: 0, startX: 2250, endX: 3560, name: 'POGO UÇURUMU', sub: 'Bölge II · Hava Kontrolü' },
       { id: 2, palette: 1, startX: 3560, endX: 5050, name: 'PENÇE KULESİ', sub: 'Bölge III · Claw & Hava Kesiği' },
-      { id: 3, palette: 2, startX: 5050, endX: 6600, name: 'MÜHÜR ODASI', sub: 'Bölge IV · Kasırga & Ruh Patlaması' },
+      { id: 3, palette: 2, startX: 5050, endX: 6600, name: 'MÜHÜR ODASI', sub: 'Bölge IV · Kasırga & Rüzgar Kesiği' },
       { id: 4, palette: 2, startX: 6600, endX: 10180, name: 'ZİNCİRLEME SINAV', sub: 'Bölge V · Final Kombosu' },
       { id: 5, palette: 3, startX: 10180, endX: 12000, name: 'ZİRVE SUNAKI', sub: 'Bölge VI · Ruh Ağacı' }
     ];
@@ -143,19 +148,19 @@
     this.hints = [
       { x: 230, y: 452, key: 'A · D', label: '0.6s KOŞ → 4 AYAK' },
       { x: 680, y: 452, key: 'SPACE × 2', label: 'ZIPLA · ÇİFT ZIPLA' },
-      { x: 1270, y: 412, key: 'J / SOL TIK', label: "KES (3'LÜ KOMBO)" },
+      { x: 1270, y: 412, key: 'SOL TIK / J / X', label: "KES (3'LÜ KOMBO)" },
       { x: 840, y: 305, key: 'E BASILI TUT → BIRAK', label: 'BASH · SAĞ YUKARI ↗', skill: 'bash' },
       { x: 1675, y: 360, key: 'J · KES / SHIFT · GEÇ', label: 'NÖBETÇİ' },
       { x: 2150, y: 382, key: 'SOL TIK / S + J', label: 'HAVADA POGO SEK', skill: 'pogo' },
       { x: 3745, y: 235, key: 'DUVAR + SPACE', label: 'PENÇE · HAVADA KES' },
       { x: 4755, y: -610, key: 'HAVA AKIMI', label: 'YÜKSEL · KÖPRÜYE GEÇ' },
       { x: 4840, y: -205, key: 'SPORUN ÜSTÜNE İN', label: 'YÜKSEĞE SEK', skill: 'spore' },
-      { x: 5560, y: -395, key: 'J / TIK BASILI TUT', label: 'DÖNEN KASIRGA', skill: 'spin' },
-      { x: 6245, y: -395, key: 'SAĞ TIK / K BASILI TUT', label: 'RUH PATLAMASI', skill: 'heavy' },
+      { x: 5560, y: -395, key: 'SOL TIK BASILI / J BASILI', label: 'DÖNEN KASIRGA', skill: 'spin' },
+      { x: 6245, y: -395, key: 'SAĞ TIK BASILI / K BASILI', label: 'YÜKSELEN KESİK', skill: 'heavy' },
       { x: 6940, y: -390, key: 'ÇÖKEN TAŞ', label: 'BEKLEMEDEN İLERLE' },
       { x: 7234, y: -420, key: 'SPACE', label: 'DİKENLERİ AŞ' },
       { x: 10470, y: -810, key: 'ZİRVE BEKÇİSİ', label: 'ATIŞLARI KES · ÇEKİRDEĞE VUR' },
-      { x: 8530, y: -515, key: 'SHIFT + J', label: 'DELİCİ ATILMA', skill: 'dashStrike' }
+      { x: 8530, y: -515, key: 'DASH SIRASINDA J', label: 'ATILMA KESİĞİ', skill: 'dashStrike' }
     ];
 
     this.platforms = [];
@@ -300,16 +305,19 @@
     }
   };
 
+  Level.prototype.cutHitsCircle = cutHitsCircle;
+
   Level.prototype.checkAttackHits = function (player, camera, particles, callbacks) {
     var atk = player.activeAttack;
     if (!atk) return;
 
     var i;
+    var span = atk.halfSpan || 0;
     // 1. Check Thin Spirit Crystals & Heavy Seal Doors
     for (i = 0; i < this.crystals.length; i++) {
       var cr = this.crystals[i];
       if (cr.broken) continue;
-      if (!circleIntersectsRect(atk.cx, atk.cy, atk.radius, cr.x, cr.y, cr.w, cr.h)) continue;
+      if (!circleIntersectsRect(atk.cx, atk.cy, atk.radius, cr.x - span, cr.y, cr.w + 2 * span, cr.h)) continue;
       if (cr.lastHitAttackId === atk.id && cr.lastHitPulse === player.attackHitPulse) continue;
 
       cr.lastHitAttackId = atk.id;
@@ -326,8 +334,6 @@
         cr.solid = false;
         this.crystalsBroken++;
         if (particles) {
-          particles.spawnRing(cx, cy, 10, 56, 0.28, '#66fff5', 3.0);
-          particles.spawnBurst(cx, cy, 16, 110, 340, '#9efffb', 2.2, 4.8, 0.22, 0.50);
           particles.spawnBurst(cx, cy, 8, 90, 260, '#ffffff', 1.6, 3.2, 0.16, 0.35);
         }
         player.onAttackHit(cr, atk.type, camera, particles, callbacks);
@@ -338,13 +344,6 @@
           cr.broken = true;
           cr.solid = false;
           this.crystalsBroken++;
-          if (particles) {
-            particles.spawnRing(cx, cy, 16, 130, 0.42, '#ffd269', 4.5);
-            particles.spawnRing(cx, cy, 10, 95, 0.32, '#c86cff', 3.2);
-            particles.spawnBurst(cx, cy, 24, 140, 420, '#ffd87a', 2.5, 5.5, 0.28, 0.62);
-            particles.spawnBurst(cx, cy, 16, 120, 360, '#d28eff', 2.2, 4.6, 0.24, 0.54);
-          }
-          if (camera) camera.shake(6.8, 0.22);
           player.onAttackHit(cr, 'heavy', camera, particles, callbacks);
           if (callbacks && callbacks.onCrystalBreak) callbacks.onCrystalBreak(true);
         } else {
@@ -352,8 +351,7 @@
           cr.deflectTimer = 0.30;
           player.vx = -atk.dir * 185;
           if (particles) {
-            particles.spawnRing(cx - atk.dir * 14, atk.cy, 6, 32, 0.18, '#ffd269', 2.0);
-            particles.spawnBurst(cx - atk.dir * 14, atk.cy, 10, 90, 260, '#d58cff', 1.8, 3.4, 0.14, 0.30);
+            particles.spawnCutSparks(cx - atk.dir * 14, atk.cy, -atk.dir, 0, false);
           }
           if (camera) camera.shake(2.2, 0.07);
           if (callbacks && callbacks.onSealDeflect) callbacks.onSealDeflect();
@@ -361,31 +359,29 @@
       }
     }
 
-    // 2. Check Pogo Spirit Cores (bouncy air nodes — never break, recharge in 0.55s)
+    // Only green cores accept the downward reach of an airborne mouse slash.
+    var auto = player.autoPogo && atk.kind === 'air' && !player.onGround;
+    if (!auto && atk.type !== 'pogo') return;
+    var center = player.getCenter();
     for (i = 0; i < this.pogoOrbs.length; i++) {
       var po = this.pogoOrbs[i];
       if (po.state !== 'ready') continue;
-      var dist = Math.hypot(atk.cx - po.x, atk.cy - po.y);
-      var hit = dist <= atk.radius + po.radius + 14;
-      if (!hit && atk.type === 'pogo') {
-        var footX = player.x + player.w * 0.5;
-        var footY = player.y + player.h;
-        hit = Math.hypot(footX - po.x, footY - po.y) <= po.radius + 26;
+      var hit = cutHitsCircle(atk, po.x, po.y, po.radius + 14);
+      if (auto && !hit) {
+        hit = Math.hypot(center.x - po.x, center.y + 28 - po.y) <= atk.radius + po.radius + 14;
       }
-      if (!hit) continue;
-
-      if (atk.type === 'pogo') {
-        po.state = 'recharging';
-        po.timer = 0;
-        po.pulse = 1.0;
-        if (particles) {
-          particles.spawnRing(po.x, po.y, 10, 62, 0.28, '#68ffde', 3.0);
-          particles.spawnBurst(po.x, po.y, 12, 90, 260, '#c8fff2', 2.0, 4.0, 0.18, 0.38);
-        }
-        player.onAttackHit(po, 'pogo', camera, particles, callbacks);
-        if (callbacks && callbacks.onPogoOrb) callbacks.onPogoOrb();
-        break;
+      if (!hit && Math.hypot(center.x - po.x, player.y + player.h - po.y) > po.radius + 26) continue;
+      player.autoPogo = false;
+      po.state = 'recharging';
+      po.timer = 0;
+      po.pulse = 1.0;
+      if (particles) {
+        particles.spawnBurst(po.x, po.y, 6, 95, 180, '#ffffff', 3, 5, 0.08, 0.14);
+        particles.spawnBurst(po.x, po.y, 10, 170, 290, '#64ffda', 1.8, 3.6, 0.13, 0.23);
       }
+      player.onAttackHit(po, 'pogo', camera, particles, callbacks);
+      if (callbacks && callbacks.onPogoOrb) callbacks.onPogoOrb();
+      break;
     }
   };
 

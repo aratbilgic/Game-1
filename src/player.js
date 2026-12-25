@@ -73,6 +73,8 @@
     this.attackPowerType = 'light'; // 'light'|'spin'|'heavy'|'pogo'
     this.attackTimer = 0;
     this.attackDuration = 0;
+    this.attackStartup = 0;
+    this.cancelCharge();
     this.attackComboWindow = 0;
     this.attackQueued = false;
     this.attackDir = 1;
@@ -81,14 +83,6 @@
     this.attackHitPulse = 0;
     this.activeAttack = null; // externally readable hitbox while active
 
-    // Charge trackers (Spin whirlwind >= 0.35s, Heavy spirit blast >= 0.55s)
-    this.attackHoldSource = null; // 'key' | 'mouse' | null
-    this.spinChargeTime = 0;
-    this.chargingSpin = false;
-    this.spinChargeReady = false;
-    this.heavyChargeTime = 0;
-    this.chargingHeavy = false;
-    this.heavyChargeReady = false;
   };
 
   Player.prototype.extendChain = function (dash) {
@@ -98,14 +92,14 @@
     this.chainTime = window.Game.Config.CHAIN_WINDOW;
   };
 
-  Player.prototype._cancelCharges = function () {
-    this.attackHoldSource = null;
-    this.spinChargeTime = 0;
-    this.chargingSpin = false;
-    this.spinChargeReady = false;
-    this.heavyChargeTime = 0;
-    this.chargingHeavy = false;
-    this.heavyChargeReady = false;
+  Player.prototype.cancelCharge = function () {
+    this.chargeSource = '';
+    this.chargeTime = 0;
+    this.chargeReady = false;
+  };
+
+  Player.prototype.chargeProgress = function () {
+    return Math.min(1, this.chargeTime / (this.chargeSource === 'heavy' ? 0.4 : 0.42));
   };
 
   Player.prototype.getCenter = function () {
@@ -235,13 +229,13 @@
     if (!this.bashing) {
       this.nearbyOrb = this.findNearbyOrb(level);
       if (input.bashPressed && this.nearbyOrb) {
+        this.cancelCharge();
         this.startBash(this.nearbyOrb, input, camera);
         // Clicking a Bash orb starts Bash, not a melee slash
         input.mouseAttackPressed = false;
         this.attackActive = false;
         this.attackQueued = false;
         this.activeAttack = null;
-        this._cancelCharges();
       }
     }
 
@@ -288,7 +282,13 @@
     if (this.dashCooldown > 0) this.dashCooldown -= dt;
     if (this.bashMomentumTimer > 0) this.bashMomentumTimer -= dt;
 
-    if (input.jumpPressed && !this.bashing) {
+    var tapMouse = input.mouseAttackPressed && !this.nearbyOrb;
+    var heavyTap = input.heavyPressed && !this.bashing && !this.wallClinging;
+    var tap = !heavyTap && !this.bashing && !this.wallClinging && (tapMouse || input.attackPressed);
+    // A dash in progress always takes priority over a held Shift modifier.
+    var cyclone = tap && !tapMouse && this.dashTimer <= 0 && (input.shiftAttack || input.isShiftHeld());
+    var aimUp = tap && !tapMouse && moveY < 0 && !cyclone && this.dashTimer <= 0;
+    if (input.jumpPressed && !this.bashing && !(aimUp && !input.keys.Space)) {
       this.jumpBufferTimer = cfg.JUMP_BUFFER_TIME;
     }
 
@@ -298,82 +298,6 @@
       if (this.attackComboWindow <= 0) {
         this.attackComboWindow = 0;
         this.attackStep = 0;
-      }
-    }
-
-    // --- Spin Charge (hold J / X / Left Click >= 0.35s, release for 360° Whirlwind) ---
-    if (this.attackHoldSource) {
-      var spinStillHeld =
-        this.attackHoldSource === 'key'
-          ? input.isKeyAttackHeld() && !input.attackReleased
-          : input.mouseDown && !input.mouseAttackReleased && !this.bashing && !this.nearbyOrb;
-
-      if (this.bashing || this.wallClinging || this.chargingHeavy) {
-        this.attackHoldSource = null;
-        this.spinChargeTime = 0;
-        this.chargingSpin = false;
-        this.spinChargeReady = false;
-      } else if (spinStillHeld) {
-        this.spinChargeTime += dt;
-        this.chargingSpin = this.spinChargeTime >= 0.14;
-        if (this.spinChargeTime >= 0.35 && !this.spinChargeReady) {
-          this.spinChargeReady = true;
-          if (callbacks && callbacks.onChargeReady) callbacks.onChargeReady(false);
-        }
-      } else {
-        if (this.spinChargeReady) {
-          this._startSkill('spin', moveX, camera, particles, callbacks);
-        }
-        this.attackHoldSource = null;
-        this.spinChargeTime = 0;
-        this.chargingSpin = false;
-        this.spinChargeReady = false;
-      }
-    }
-
-    // --- Heavy Spirit Blast Charge (hold K / Right Click >= 0.55s, release for Shockwave) ---
-    if (
-      input.heavyPressed &&
-      !this.bashing &&
-      !this.wallClinging &&
-      this.dashTimer <= 0
-    ) {
-      this.attackActive = false;
-      this.attackQueued = false;
-      this.activeAttack = null;
-      this.attackHoldSource = null;
-      this.spinChargeTime = 0;
-      this.chargingSpin = false;
-      this.spinChargeReady = false;
-      this.chargingHeavy = true;
-      this.heavyChargeTime = 0;
-      this.heavyChargeReady = false;
-    }
-
-    if (this.chargingHeavy) {
-      if (this.bashing || this.wallClinging || this.dashTimer > 0) {
-        this.chargingHeavy = false;
-        this.heavyChargeTime = 0;
-        this.heavyChargeReady = false;
-      } else if (input.isHeavyHeld() && !input.heavyReleased) {
-        this.heavyChargeTime += dt;
-        if (moveX !== 0 && this.heavyChargeTime < 0.25) {
-          this.facing = moveX;
-        }
-        if (this.onGround) {
-          this.vx = moveToward(this.vx, 0, cfg.GROUND_DECEL * 1.15 * dt);
-        }
-        if (this.heavyChargeTime >= 0.55 && !this.heavyChargeReady) {
-          this.heavyChargeReady = true;
-          if (callbacks && callbacks.onChargeReady) callbacks.onChargeReady(true);
-        }
-      } else {
-        if (this.heavyChargeReady) {
-          this._startSkill('heavy', moveX, camera, particles, callbacks);
-        }
-        this.chargingHeavy = false;
-        this.heavyChargeTime = 0;
-        this.heavyChargeReady = false;
       }
     }
 
@@ -400,7 +324,7 @@
 
     // Dash trigger
     if (
-      input.dashPressed &&
+      input.dashPressed && !cyclone &&
       !this.bashing &&
       this.dashAvailable &&
       this.dashCooldown <= 0 &&
@@ -417,6 +341,7 @@
         this.jumpCutApplied = true;
         this.coyoteTimer = 0;
       }
+      this.cancelCharge();
       this.dashTimer = cfg.DASH_DURATION;
       this.dashCooldown = cfg.DASH_COOLDOWN;
       this.dashAvailable = false;
@@ -426,13 +351,11 @@
       this.scaleY = 0.88;
       this.bashMomentumTimer = 0;
       this.wallClinging = false;
-      // Dash cleanly cancels active attack & heavy charge
+      // Dash cancels any swing, buffered combo.
+      this.attackStep = 0;
       this.attackActive = false;
       this.attackQueued = false;
       this.activeAttack = null;
-      this.chargingHeavy = false;
-      this.heavyChargeTime = 0;
-      this.heavyChargeReady = false;
 
       var c = this.getCenter();
       particles.spawnRing(c.x, c.y, 8, 42, 0.2, 'rgba(45, 245, 255, 0.75)', 2.5);
@@ -442,49 +365,48 @@
       if (callbacks && callbacks.onDash) callbacks.onDash();
     }
 
-    // Airborne left clicks request pogo without a downward movement input.
-    var canStartTap = !this.bashing && !this.wallClinging && !this.chargingHeavy;
-    var tapKey = input.attackPressed;
-    var tapMouse = input.mouseAttackPressed && !this.nearbyOrb;
-
-    if (canStartTap && (tapKey || tapMouse)) {
-      this.attackHoldSource = tapKey ? 'key' : 'mouse';
-      this.spinChargeTime = 0;
-      this.chargingSpin = false;
-      this.spinChargeReady = false;
-
-      if (!this.attackActive || this.attackTimer >= this.attackDuration * 0.65) {
-        this._startAttack(moveX, moveY, camera, particles, callbacks, tapMouse);
-      } else if (this.attackTimer >= this.attackDuration * 0.28) {
-        this.attackQueued = tapMouse ? 'mouse' : 'key';
+    if (this.bashing || this.wallClinging) this.cancelCharge();
+    if (this.chargeSource) {
+      var released = this.chargeSource === 'heavy' ? input.heavyReleased || !input.isHeavyHeld()
+        : this.chargeSource === 'mouse' ? input.mouseAttackReleased || !input.mouseDown
+        : input.attackReleased || !input.isKeyAttackHeld();
+      if (released) {
+        if (this.chargeReady) this._beginCut(this.chargeSource === 'heavy' ? 'heavy' : 'spin', moveX, callbacks);
+        this.cancelCharge();
+      }
+    }
+    if (heavyTap) {
+      this.cancelCharge();
+      this.chargeSource = 'heavy';
+    } else if (tap && this.chargeSource !== 'heavy') {
+      var nextCut = this.dashTimer > 0 ? 'dashStrike' : !this.onGround && moveY > 0 ? 'pogo'
+        : cyclone ? 'spin' : aimUp ? 'uppercut' : this.onGround ? 'combo' : tapMouse ? 'mouseAir' : 'air';
+      this.cancelCharge();
+      if (!cyclone) this.chargeSource = tapMouse ? 'mouse' : 'key';
+      if (!this.attackActive || nextCut === 'dashStrike') this._beginCut(nextCut, moveX, callbacks);
+      else this.attackQueued = nextCut;
+    }
+    if (this.chargeSource) {
+      this.chargeTime += dt;
+      if (!this.chargeReady && this.chargeProgress() >= 1 - 1e-8) {
+        this.chargeReady = true;
+        if (callbacks && callbacks.onChargeReady) callbacks.onChargeReady(this.chargeSource === 'heavy');
       }
     }
 
-    // Advance active attack timer & early cancel into queued combo step
     if (this.attackActive) {
       this.attackTimer += dt;
       if (this.attackKind === 'spin') {
-        if (!this.onGround && this.vy > 95) this.vy = 95;
-        this.attackHitPulse = Math.floor(this.attackTimer / 0.11);
+        if (!this.onGround && this.vy > 75) this.vy = 75;
+        this.attackHitPulse = Math.min(2, Math.floor(this.attackTimer / 0.086));
       }
-      if (
-        this.attackQueued &&
-        this.attackTimer >= this.attackDuration * 0.65 &&
-        !this.wallClinging &&
-        !this.bashing &&
-        !this.chargingHeavy
-      ) {
-        this._startAttack(moveX, moveY, camera, particles, callbacks, this.attackQueued === 'mouse');
+      var chainAt = this.attackKind === 'spin' ? 0.82 : this.attackKind === 'heavy' ? 0.79 : 0.62;
+      if (this.attackQueued && this.attackTimer >= this.attackDuration * chainAt) {
+        this._beginCut(this.attackQueued, moveX, callbacks);
       } else if (this.attackTimer >= this.attackDuration) {
-        if (this.attackQueued && !this.wallClinging && !this.bashing && !this.chargingHeavy) {
-          this._startAttack(moveX, moveY, camera, particles, callbacks, this.attackQueued === 'mouse');
-        } else {
-          this.attackActive = false;
-          this.attackQueued = false;
-          this.attackTimer = 0;
-          this.activeAttack = null;
-          this.attackComboWindow = 0.42;
-        }
+        this.attackActive = false;
+        this.activeAttack = null;
+        this.attackComboWindow = 0.38;
       }
     }
 
@@ -571,13 +493,11 @@
           this.jumpBufferTimer = 0;
           this.jumpCutApplied = false;
           this.bashMomentumTimer = 0;
-          // Jump cancels active ground attack & heavy charge so controls are never locked
+          // Jump cancels the swing.
           this.attackActive = false;
           this.attackQueued = false;
           this.activeAttack = null;
-          this.chargingHeavy = false;
-          this.heavyChargeTime = 0;
-          this.heavyChargeReady = false;
+          this.attackStep = 0;
           this.scaleX = 0.90;
           this.scaleY = 1.12;
           particles.spawnDust(this.x + this.w * 0.5, this.y + this.h, -this.facing, 6);
@@ -601,9 +521,7 @@
           this.attackActive = false;
           this.attackQueued = false;
           this.activeAttack = null;
-          this.chargingHeavy = false;
-          this.heavyChargeTime = 0;
-          this.heavyChargeReady = false;
+          this.attackStep = 0;
           this.scaleX = 0.90;
           this.scaleY = 1.12;
 
@@ -621,9 +539,7 @@
           this.attackActive = false;
           this.attackQueued = false;
           this.activeAttack = null;
-          this.chargingHeavy = false;
-          this.heavyChargeTime = 0;
-          this.heavyChargeReady = false;
+          this.attackStep = 0;
           this.scaleX = 0.88;
           this.scaleY = 1.14;
           particles.spawnRing(this.x + this.w * 0.5, this.y + this.h, 6, 34, 0.22, '#99fff9', 2.2);
@@ -833,11 +749,11 @@
       !this.bashing &&
       this.dashTimer <= 0;
 
-    if (this.wallClinging && (this.attackActive || this.chargingHeavy)) {
+    if (this.wallClinging) this.cancelCharge();
+    if (this.wallClinging && this.attackActive) {
       this.attackActive = false;
       this.attackQueued = false;
       this.activeAttack = null;
-      this._cancelCharges();
     }
 
     // Track continuous sprintTime with hysteresis (0.60s @ >=82% max speed -> 4-leg gallop; reset <60%, turn, jump, attack)
@@ -845,7 +761,6 @@
       this.onGround &&
       !this.bashing &&
       !this.attackActive &&
-      !this.chargingHeavy &&
       this.dashTimer <= 0
     ) {
       var absVxSprint = Math.abs(this.vx);
@@ -874,143 +789,46 @@
     this.scaleY += (1 - this.scaleY) * spring;
   };
 
-  Player.prototype._startAttack = function (moveX, moveY, camera, particles, callbacks, mouseAttack) {
-    var cfg = window.Game.Config;
-    if (moveX !== 0) {
-      this.facing = moveX;
-    }
-    this.attackDir = this.facing;
-    this.attackActive = true;
-    this.attackTimer = 0;
-    this.attackQueued = false;
-    this.attackHitPulse = 0;
-    this.attackId++;
-
-    var dir = this.attackDir;
-
-    // 1. Dash + Attack -> Fast Piercing Dash Strike (preserves dash momentum)
-    if (this.dashTimer > 0) {
-      this.dashTimer = 0;
-      this.attackAir = !this.onGround;
-      this.attackKind = 'dashStrike';
-      this.attackPowerType = 'light';
-      this.attackDuration = 0.22;
-      this.vx = dir * Math.max(Math.abs(this.vx), 540);
-      this.vy = 0;
-      this.scaleX = 1.24;
-      this.scaleY = 0.82;
-    } else if (!this.onGround && (mouseAttack || moveY > 0)) {
-      // 2. Airborne click or down + keyboard attack -> pogo
-      this.attackAir = true;
-      this.attackKind = 'pogo';
-      this.attackPowerType = 'pogo';
-      this.attackDuration = 0.21;
-    } else if (this.onGround && (this.quadSprintReady || Math.abs(this.vx) >= cfg.RUN_SPEED * 0.78)) {
-      // 3. Quadruped Sprint + Attack -> Leaping Sliding Uppercut
-      this.attackAir = true;
-      this.attackKind = 'uppercut';
-      this.attackPowerType = 'light';
-      this.attackDuration = 0.24;
-      this.vx = dir * Math.max(Math.abs(this.vx), 330);
-      this.vy = -310;
-      this.onGround = false;
-      this.coyoteTimer = 0;
-      this.jumpCutApplied = true;
-      this.quadSprintReady = false;
-      this.sprintTime = 0;
-      this.scaleX = 0.86;
-      this.scaleY = 1.18;
-    } else if (!this.onGround) {
-      // 4. Mid-Air Agile Slash
-      this.attackAir = true;
-      this.attackKind = 'air';
-      this.attackPowerType = 'light';
-      this.attackDuration = 0.20;
-    } else {
-      // 5. Fast 3-Hit Ground Combo: combo1 (0.19s) -> combo2 (0.20s) -> combo3 360° finisher (0.24s)
-      this.attackAir = false;
-      var nextStep = (this.attackStep >= 1 && this.attackStep < 3) ? this.attackStep + 1 : 1;
-      this.attackStep = nextStep;
-      this.attackKind = 'combo' + nextStep;
-      this.attackPowerType = 'light';
-      this.attackDuration = nextStep === 3 ? 0.24 : nextStep === 2 ? 0.20 : 0.19;
-
-      if (nextStep === 3) {
-        // 360° spinning finisher + crisp forward hop
-        this.vx = dir * Math.max(Math.abs(this.vx), 295);
-        this.vy = -165;
-        this.onGround = false;
-        this.coyoteTimer = 0;
-        this.jumpCutApplied = true;
-        this.scaleX = 1.18;
-        this.scaleY = 0.86;
-      } else if (nextStep === 2) {
-        this.vx = dir * Math.max(Math.abs(this.vx), 145);
-      } else if (Math.abs(this.vx) < 140) {
-        this.vx = dir * 135;
-      }
-    }
-
-    if (callbacks && callbacks.onAttack) {
-      callbacks.onAttack(this.attackKind);
-    }
+  var cutDurations = {
+    combo1: 0.155, combo2: 0.16, combo3: 0.19, air: 0.155, uppercut: 0.165,
+    pogo: 0.17, dashStrike: 0.17, spin: 0.285, heavy: 0.355
   };
 
-  Player.prototype._startSkill = function (kind, moveX, camera, particles, callbacks) {
-    if (moveX !== 0) {
-      this.facing = moveX;
-    }
-    var dir = this.facing;
-    this.attackDir = dir;
+  Player.prototype._beginCut = function (kind, moveX, callbacks) {
+    // Keep the mouse source through the combo queue and after button release.
+    this.autoPogo = kind === 'mouseAir' && !this.onGround;
+    if (kind === 'mouseAir') kind = 'air';
+    this.attackStep = kind === 'combo' ? this.attackStep % 3 + 1 : 0;
+    if (this.attackStep) kind = 'combo' + this.attackStep;
+    this.attackKind = kind;
+    this.attackAir = !this.onGround;
+    this.attackDir = (kind === 'dashStrike' && Math.sign(this.dashDir)) || moveX || this.facing;
+    this.attackPowerType = kind === 'spin' || kind === 'heavy' || kind === 'pogo' ? kind : 'light';
+    this.attackDuration = cutDurations[kind];
+    this.attackStartup = kind === 'heavy' ? 0.058 : kind === 'dashStrike' ? 0 : 0.012;
     this.attackActive = true;
     this.attackTimer = 0;
+    this.attackComboWindow = 0;
     this.attackQueued = false;
-    this.attackStep = 0;
     this.attackHitPulse = 0;
-    this.attackKind = kind;
     this.attackId++;
-    this.attackAir = !this.onGround;
+    if (callbacks && callbacks.onAttack) callbacks.onAttack(kind);
+  };
 
-    var c = this.getCenter();
-    if (kind === 'spin') {
-      // 1.5-turn 360° Whirlwind vortex
-      this.attackPowerType = 'spin';
-      this.attackDuration = 0.34;
-      if (!this.onGround && this.vy > 80) this.vy = 80;
-      if (particles) {
-        particles.spawnRing(c.x, c.y, 14, 72, 0.30, 'rgba(100, 255, 248, 0.82)', 3.0);
-      }
-      if (camera) camera.shake(2.6, 0.10);
-    } else if (kind === 'heavy') {
-      // Heavy Spirit Blast shockwave with light recoil & crystal burst
-      this.attackPowerType = 'heavy';
-      this.attackDuration = 0.30;
-      this.vx = -dir * 165;
-      this.scaleX = 1.24;
-      this.scaleY = 0.80;
-      if (particles) {
-        particles.spawnRing(c.x + dir * 18, c.y - 4, 16, 130, 0.38, 'rgba(125, 255, 252, 0.92)', 4.2);
-        particles.spawnRing(c.x + dir * 18, c.y - 4, 10, 82, 0.24, '#ffffff', 2.6);
-        particles.spawnBurst(c.x + dir * 24, c.y - 4, 20, 120, 380, '#a8ffff', 2.0, 4.6, 0.22, 0.48);
-      }
-      if (camera) camera.shake(6.2, 0.18);
-    }
+  // Same projected centerline for the blade and the advancing hit circle.
+  Player.prototype.heavyTravel = function (age) {
+    var t = Math.max(0, Math.min(1, age / 0.19));
+    return t * (2 - t);
+  };
 
-    if (callbacks && callbacks.onAttack) {
-      callbacks.onAttack(kind);
-    }
+  Player.prototype.heavyScale = function (t, depth) {
+    return 300 / (300 - 45 + 168 * t + depth);
   };
 
   Player.prototype._updateActiveAttackHitbox = function () {
-    if (!this.attackActive) {
-      this.activeAttack = null;
-      return;
-    }
     var kind = this.attackKind;
-    var isBig = kind === 'heavy' || kind === 'spin';
-    var startT = isBig ? 0.02 : 0.03;
-    var endT = this.attackDuration * (isBig ? 0.85 : 0.78);
-    if (this.attackTimer < startT || this.attackTimer > endT) {
+    if (!this.attackActive || this.attackTimer < this.attackStartup ||
+        this.attackTimer > this.attackDuration * (kind === 'spin' ? 0.93 : 0.76)) {
       this.activeAttack = null;
       return;
     }
@@ -1030,40 +848,42 @@
       radius = 52;
       damage = 2;
     } else if (kind === 'uppercut') {
-      ox = dir * 22;
-      oy = -16;
-      radius = 44;
+      oy = -32;
+      radius = 32;
     } else if (kind === 'dashStrike') {
-      ox = dir * 34;
-      radius = 42;
+      ox = dir * 60;
+      radius = 13;
     } else if (kind === 'pogo') {
       oy = 28;
       radius = 36;
     } else if (kind === 'spin') {
       radius = 58;
-      damage = 2;
+      damage = 1;
     } else if (kind === 'heavy') {
-      ox = dir * 28;
-      oy = -4;
-      radius = 86;
+      var travel = this.heavyTravel(this.attackTimer - this.attackStartup);
+      var scale = this.heavyScale(travel, 0);
+      ox = dir * (-18 + travel * 168) * scale;
+      oy = (19 - travel * 132) * scale;
+      radius = 39 * scale;
       damage = 3;
     }
 
     var cx = c.x + ox;
     var cy = c.y + oy;
+    var halfSpan = kind === 'dashStrike' ? 53 : 0;
     this.activeAttack = {
       id: this.attackId,
       kind: kind,
       type: this.attackPowerType,
       damage: damage,
       dir: dir,
-      shape: 'circle',
+      halfSpan: halfSpan,
       cx: cx,
       cy: cy,
       radius: radius,
-      x: cx - radius,
+      x: cx - radius - halfSpan,
       y: cy - radius,
-      w: radius * 2,
+      w: 2 * (radius + halfSpan),
       h: radius * 2
     };
   };
@@ -1072,16 +892,17 @@
   Player.prototype.onAttackHit = function (targetHitbox, attackType, camera, particles, callbacks) {
     var type = attackType || (this.activeAttack && this.activeAttack.type) || 'light';
     this.extendChain();
-    var hitstop = type === 'heavy' ? 0.045 : type === 'pogo' ? 0.038 : type === 'spin' ? 0.030 : 0.034;
-
-    if (callbacks && callbacks.onHitstop) {
-      callbacks.onHitstop(hitstop);
+    var strong = type === 'heavy' || type === 'spin' || this.attackKind === 'combo3';
+    var hitstop = type === 'heavy' ? 0.049 : strong ? 0.042 : 0.036;
+    var rising = this.attackKind === 'heavy';
+    var dy = rising ? -0.618 : type === 'pogo' ? 1 : this.attackKind === 'uppercut' ? -1 : 0;
+    var dx = rising ? this.attackDir * 0.786 : dy ? 0 : this.attackDir;
+    if (this.attackKind === 'spin' && targetHitbox) {
+      var tx = targetHitbox.cx === undefined ? targetHitbox.x : targetHitbox.cx;
+      dx = Math.sign(tx - this.getCenter().x) || dx;
     }
-    if (camera) {
-      if (type === 'heavy') camera.shake(5.2, 0.14);
-      else if (type === 'pogo') camera.shake(3.2, 0.09);
-      else camera.shake(2.6, 0.08);
-    }
+    if (callbacks && callbacks.onHitstop) callbacks.onHitstop(hitstop);
+    if (camera) camera.shake(strong ? 4.6 : 2.7, 0.084, dx, dy);
     if (particles) {
       var hx = targetHitbox
         ? (targetHitbox.cx !== undefined ? targetHitbox.cx : targetHitbox.x + (targetHitbox.w || 0) * 0.5)
@@ -1089,8 +910,11 @@
       var hy = targetHitbox
         ? (targetHitbox.cy !== undefined ? targetHitbox.cy : targetHitbox.y + (targetHitbox.h || 0) * 0.5)
         : (this.activeAttack ? this.activeAttack.cy : this.y + this.h * 0.5);
-      particles.spawnBurst(hx, hy, type === 'heavy' ? 12 : 6, 95, 270, '#baf8ff', 1.3, 3.2, 0.12, 0.26);
-      particles.spawnRing(hx, hy, 6, type === 'heavy' ? 52 : 31, 0.18, '#36C9D4', 1.6);
+      if (targetHitbox && targetHitbox.w && this.activeAttack) {
+        hx = Math.max(targetHitbox.x, Math.min(this.activeAttack.cx, targetHitbox.x + targetHitbox.w));
+        hy = Math.max(targetHitbox.y, Math.min(this.activeAttack.cy, targetHitbox.y + targetHitbox.h));
+      }
+      particles.spawnCutSparks(hx, hy, dx, dy, strong);
       if (callbacks && callbacks.onSpiritImpact) callbacks.onSpiritImpact(hx, hy, type);
     }
 

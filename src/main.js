@@ -331,7 +331,13 @@
       }
     }
 
+    window.addEventListener('blur', function () {
+      player.cancelCharge();
+      input.consumeStepFlags();
+    });
+
     function togglePause() {
+      player.cancelCharge();
       if (state.mode !== 'playing') return;
       input.consumeStepFlags();
       input.resetPressed = false;

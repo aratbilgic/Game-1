@@ -9,6 +9,7 @@
     this.jumpPressed = false;
     this.jumpReleased = false;
     this.dashPressed = false;
+    this.shiftAttack = false;
     this.resetPressed = false;
     this.bashPressed = false;
     this.bashReleased = false;
@@ -77,6 +78,7 @@
         if (code === 'KeyJ' || code === 'KeyX') {
           if (!self._prevKeyAttackHeld) {
             self.attackPressed = true;
+            self.shiftAttack = !!e.shiftKey || self.isShiftHeld();
           }
           self._prevKeyAttackHeld = true;
         }
@@ -161,6 +163,7 @@
         }
         self._prevBashHeld = true;
         self.mouseAttackPressed = true;
+        self.shiftAttack = !!e.shiftKey || self.isShiftHeld();
       } else if (e.button === 2) {
         self.rightMouseDown = true;
         if (!self._prevHeavyHeld) {
@@ -218,6 +221,10 @@
     return (down ? 1 : 0) - (up ? 1 : 0);
   };
 
+  Input.prototype.isShiftHeld = function () {
+    return !!(this.keys.ShiftLeft || this.keys.ShiftRight);
+  };
+
   Input.prototype.isJumpHeld = function () {
     return !!(this.keys.Space || this.keys.KeyW || this.keys.ArrowUp);
   };
@@ -238,6 +245,7 @@
     this.jumpPressed = false;
     this.jumpReleased = false;
     this.dashPressed = false;
+    this.shiftAttack = false;
     this.bashPressed = false;
     this.bashReleased = false;
     this.attackPressed = false;

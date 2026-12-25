@@ -35,21 +35,22 @@
       var dx = center.x - enemy.x;
       var dy = center.y - enemy.y;
       var distance = Math.hypot(dx, dy);
-      if (attack && enemy.lastHit !== attack.id &&
-          Math.hypot(attack.cx - enemy.x, attack.cy - enemy.y) <= attack.radius + enemy.radius) {
+      if (attack && (enemy.lastHit !== attack.id || enemy.lastPulse !== player.attackHitPulse) &&
+          this.cutHitsCircle(attack, enemy.x, enemy.y, enemy.radius)) {
         enemy.lastHit = attack.id;
+        enemy.lastPulse = player.attackHitPulse;
+        enemy.struckAt = performance.now();
+        enemy.kickY = attack.kind === 'heavy' ? -0.78 : attack.kind === 'uppercut' ? -1 : attack.kind === 'pogo' ? 1 : 0;
+        enemy.kickX = attack.kind === 'heavy' ? 0.7 * attack.dir : enemy.kickY ? 0 : attack.kind === 'spin' ? Math.sign(-dx) || attack.dir : attack.dir;
         var previousHp = enemy.hp;
         enemy.hp = Math.max(0, enemy.hp - attack.damage);
         if (enemy.kind === 'boss' && previousHp > 3 && enemy.hp <= 3) {
           enemy.cooldown = 0;
           enemy.warning = 0;
-          camera.shake(5, 0.22);
-          particles.spawnRing(enemy.x, enemy.y, 32, 125, 0.45, '#ff705a', 3);
         }
         enemy.flash = 0.28;
         this.learnedHints[attack.kind] = true;
         player.onAttackHit({ cx: enemy.x, cy: enemy.y }, attack.type, camera, particles, callbacks);
-        particles.spawnBurst(enemy.x, enemy.y, 12, 45, 185, '#ffaa85', 2, 4, 0.2, 0.48);
         if (!enemy.hp) {
           if (enemy.kind === 'boss') this.shots.length = 0;
           continue;
@@ -76,7 +77,7 @@
       shot.x += shot.vx * dt;
       shot.y += shot.vy * dt;
       shot.life -= dt;
-      var destroyed = attack && Math.hypot(shot.x - attack.cx, shot.y - attack.cy) < attack.radius + 6;
+      var destroyed = attack && this.cutHitsCircle(attack, shot.x, shot.y, 6);
       if (!destroyed && !player.dashTimer && Math.hypot(shot.x - center.x, shot.y - center.y) < 17) {
         player.hitHazard = true;
       }

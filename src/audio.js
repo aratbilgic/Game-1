@@ -653,11 +653,44 @@
     tone.stop(now + duration);
   };
 
+  // Short dry noise sweeps share the existing buffer and action limiter.
+  AudioEngine.prototype._combatNoise = function (from, to, level, duration, delay) {
+    var ctx = this.ctx;
+    var start = ctx.currentTime + (delay || 0);
+    var src = ctx.createBufferSource();
+    var filter = ctx.createBiquadFilter();
+    var gain = ctx.createGain();
+    src.buffer = this.pinkBuffer;
+    filter.type = 'bandpass';
+    filter.Q.value = 0.74;
+    filter.frequency.setValueAtTime(jitter(from, 0.07), start);
+    filter.frequency.exponentialRampToValueAtTime(to, start + duration * 0.72);
+    gain.gain.setValueAtTime(0, start);
+    level /= Math.sqrt(1 + 0.28 * Math.max(0, this._actionUntil.length - 1));
+    gain.gain.linearRampToValueAtTime(level, start + 0.003);
+    gain.gain.exponentialRampToValueAtTime(level * 0.38, start + duration * 0.32);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxBus);
+    src.start(start, Math.random() * 2, duration);
+  };
+
   AudioEngine.prototype.playImpact = function (type) {
     if (!this._allowAction('impact', 0.055, 0.18)) return;
-    var heavy = type === 'heavy';
-    this._actionTone(heavy ? 190 : 285, heavy ? 48 : 88, heavy ? 0.24 : 0.17, heavy ? 0.18 : 0.11);
-    this._actionTone(type === 'pogo' ? 1320 : 1046, heavy ? 392 : 740, 0.065, 0.095);
+    var style = window.Game.Config.attackStyle;
+    if (type === 'heavy') {
+      this._actionTone(158, 39, 0.39, 0.18);
+      this._combatNoise(4050, 620, 0.98, 0.054);
+      this._combatNoise(1760, 160, 0.92, 0.115, 0.012);
+      this._combatNoise(585, 98, 0.86, 0.15, 0.025);
+      return;
+    }
+    var heavy = type === 'spin';
+    this._combatNoise(style.snapHz, 820, 0.76, 0.037);
+    this._combatNoise(2050, 280, 0.61, 0.074, 0.014);
+    this._combatNoise(740, 115, heavy ? 0.8 : 0.58, 0.125, 0.006);
+    this._actionTone(type === 'pogo' ? 205 : 145, style.bassHz * (heavy ? 0.71 : 1), heavy ? 0.22 : 0.16, heavy ? 0.17 : 0.115);
   };
 
   AudioEngine.prototype.playStep = function () {
@@ -905,247 +938,54 @@
   };
 
   AudioEngine.prototype.playChargeReady = function (isHeavy) {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    var now = this.ctx.currentTime;
-    var freq = isHeavy ? 880.0 : 1046.5;
-    this._playPianoNote(freq, now, 0.08, 0.55, this.sfxBus);
-    if (isHeavy) {
-      this._playPianoNote(1318.5, now + 0.04, 0.07, 0.65, this.sfxBus);
-    }
+    if (!this._allowAction('ready', 0.15, 0.17)) return;
+    var root = isHeavy ? 330 : 390;
+    this._actionTone(root, root * 0.98, 0.078, 0.17);
+    this._actionTone(root * 2.13, root * 2.08, 0.031, 0.09);
+    this._combatNoise(1750, 370, 0.33, 0.055);
   };
 
   AudioEngine.prototype.playAttack = function (kind) {
-    if (!this._allowAction('attack', 0.055, kind === 'heavy' ? 0.82 : kind === 'spin' ? 0.58 : 0.24)) return;
-    var ctx = this.ctx;
-    var now = ctx.currentTime;
-
-    if (kind === 'heavy') {
-      // Heavy Spirit Blast: deep sub-bass surge + resonant crystal shatter burst + wide filtered shockwave
-      var sub = ctx.createOscillator();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(145, now);
-      sub.frequency.exponentialRampToValueAtTime(36, now + 0.34);
-      var subG = ctx.createGain();
-      subG.gain.setValueAtTime(0.001, now);
-      subG.gain.linearRampToValueAtTime(0.26, now + 0.014);
-      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-      sub.connect(subG);
-      subG.connect(this.sfxBus);
-      sub.start(now);
-      sub.stop(now + 0.40);
-
-      var bSrc = ctx.createBufferSource();
-      bSrc.buffer = this.pinkBuffer;
-      var bFilt = ctx.createBiquadFilter();
-      bFilt.type = 'bandpass';
-      bFilt.Q.value = 1.4;
-      bFilt.frequency.setValueAtTime(2100, now);
-      bFilt.frequency.exponentialRampToValueAtTime(240, now + 0.36);
-      var bG = ctx.createGain();
-      bG.gain.setValueAtTime(0.001, now);
-      bG.gain.linearRampToValueAtTime(0.36, now + 0.012);
-      bG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-      bSrc.connect(bFilt);
-      bFilt.connect(bG);
-      bG.connect(this.sfxBus);
-      if (this.reverbIn) bG.connect(this.reverbIn);
-      bSrc.start(now, Math.random() * 1.2, 0.42);
-
-      // Crystalline harmonic burst chord
-      var chord = [587.33, 880.0, 1174.66, 1760.0];
-      for (var ci = 0; ci < chord.length; ci++) {
-        this._playPianoNote(jitter(chord[ci], 0.02), now + ci * 0.015, 0.048, 0.72, this.sfxBus);
+    var style = window.Game.Config.attackStyle;
+    var cyclone = kind === 'spin';
+    var large = kind === 'heavy';
+    if (!this._allowAction('attack', 0.052, cyclone || large ? 0.35 : 0.19)) return;
+    var pitch = kind === 'combo2' ? 1.18 : kind === 'combo3' ? 0.79 : 1;
+    var rising = kind === 'combo2' || kind === 'uppercut';
+    if (cyclone) {
+      for (var i = 0; i < 3; i++) {
+        this._combatNoise(style.sweepHz + i * 280, 410, 0.59, 0.11, i * 0.086);
+        this._combatNoise(560, 1850, 0.28, 0.082, i * 0.086 + 0.024);
       }
-      return;
+    } else if (large) {
+      this._actionTone(145, 36, 0.32, 0.32);
+      this._combatNoise(170, 840, 0.61, 0.105);
+      this._combatNoise(3800, 160, 1.12, 0.28, 0.058);
+      this._combatNoise(920, 90, 0.94, 0.24, 0.08);
+      this._combatNoise(style.snapHz, 990, 0.88, 0.043, 0.06);
+    } else {
+      var peak = style.sweepHz * pitch;
+      this._combatNoise(rising ? 380 : peak, rising ? peak : 210, 0.74, kind === 'dashStrike' ? 0.18 : 0.135);
+      this._combatNoise(style.snapHz * pitch, 1250, 0.51, 0.036, rising ? 0.046 : 0.019);
+      if (kind === 'combo3') this._combatNoise(870, 115, 0.54, 0.155, 0.02);
     }
-
-    if (kind === 'spin') {
-      // Whirlwind 360° vortex: dual swirling bandpass whooshes + airy harmonic shimmer
-      for (var si = 0; si < 2; si++) {
-        var t0 = now + si * 0.11;
-        var wSrc = ctx.createBufferSource();
-        wSrc.buffer = this.pinkBuffer;
-        var wFilt = ctx.createBiquadFilter();
-        wFilt.type = 'bandpass';
-        wFilt.Q.value = 2.6;
-        wFilt.frequency.setValueAtTime(jitter(1200 + si * 500, 0.08), t0);
-        wFilt.frequency.exponentialRampToValueAtTime(520, t0 + 0.16);
-        var wG = ctx.createGain();
-        wG.gain.setValueAtTime(0.001, t0);
-        wG.gain.linearRampToValueAtTime(0.24, t0 + 0.02);
-        wG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
-        wSrc.connect(wFilt);
-        wFilt.connect(wG);
-        wG.connect(this.sfxBus);
-        wSrc.start(t0, Math.random() * 1.4, 0.20);
-      }
-      this._playPianoNote(jitter(783.99, 0.03), now, 0.075, 0.42, this.sfxBus);
-      this._playPianoNote(jitter(1174.66, 0.03), now + 0.07, 0.065, 0.45, this.sfxBus);
-      return;
-    }
-
-    var isFinisher = kind === 'combo3' || kind === 3;
-    var isPogo = kind === 'pogo';
-    var isSpecial = kind === 'uppercut' || kind === 'dashStrike';
-
-    // Crisp airy spirit blade whoosh (bandpass pink noise sweep)
-    var src = ctx.createBufferSource();
-    src.buffer = this.pinkBuffer;
-    var filt = ctx.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.Q.value = isFinisher ? 1.6 : 1.9;
-    var startF = isFinisher ? 1600 : isPogo ? 1950 : isSpecial ? 1850 : kind === 'combo2' ? 1780 : 1450;
-    var endF = isFinisher ? 400 : isPogo ? 780 : 620;
-    filt.frequency.setValueAtTime(jitter(startF, 0.06), now);
-    filt.frequency.exponentialRampToValueAtTime(endF, now + (isFinisher ? 0.19 : 0.13));
-
-    var g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(isFinisher ? 0.30 : 0.22, now + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.001, now + (isFinisher ? 0.21 : 0.14));
-
-    src.connect(filt);
-    filt.connect(g);
-    g.connect(this.sfxBus);
-    src.start(now, Math.random() * 1.4, 0.22);
-
-    // Subtle crystalline spirit edge shimmer
-    var chimeMap = {
-      combo1: 587.33,
-      combo2: 698.46,
-      combo3: 880.0,
-      uppercut: 783.99,
-      dashStrike: 932.33,
-      pogo: 1046.5,
-      air: 739.99
-    };
-    var osc = ctx.createOscillator();
-    osc.type = 'sine';
-    var f0 = jitter(chimeMap[kind] || 587.33, 0.03);
-    osc.frequency.setValueAtTime(f0, now);
-    osc.frequency.exponentialRampToValueAtTime(f0 * (isFinisher ? 1.38 : 1.18), now + 0.08);
-
-    var cg = ctx.createGain();
-    cg.gain.setValueAtTime(0.0008, now);
-    cg.gain.linearRampToValueAtTime(isFinisher ? 0.065 : 0.042, now + 0.010);
-    cg.gain.exponentialRampToValueAtTime(0.0008, now + (isFinisher ? 0.22 : 0.14));
-
-    osc.connect(cg);
-    cg.connect(this.sfxBus);
-    if (this.reverbIn) cg.connect(this.reverbIn);
-    osc.start(now);
-    osc.stop(now + 0.24);
   };
 
   AudioEngine.prototype.playCrystalBreak = function (isHeavy) {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    var ctx = this.ctx;
-    var now = ctx.currentTime;
-
-    if (isHeavy) {
-      // Heavy Seal Door shatter: deep sub-boom + wide crystalline glass burst + triumphant chord
-      var sub = ctx.createOscillator();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(130, now);
-      sub.frequency.exponentialRampToValueAtTime(34, now + 0.42);
-      var subG = ctx.createGain();
-      subG.gain.setValueAtTime(0.001, now);
-      subG.gain.linearRampToValueAtTime(0.42, now + 0.015);
-      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
-      sub.connect(subG);
-      subG.connect(this.sfxBus);
-      sub.start(now);
-      sub.stop(now + 0.48);
-
-      var src = ctx.createBufferSource();
-      src.buffer = this.pinkBuffer;
-      var filt = ctx.createBiquadFilter();
-      filt.type = 'bandpass';
-      filt.Q.value = 1.6;
-      filt.frequency.setValueAtTime(2800, now);
-      filt.frequency.exponentialRampToValueAtTime(420, now + 0.42);
-      var g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.38, now + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
-      src.connect(filt);
-      filt.connect(g);
-      g.connect(this.sfxBus);
-      if (this.reverbIn) g.connect(this.reverbIn);
-      src.start(now, Math.random() * 1.1, 0.48);
-
-      var chord = [523.25, 783.99, 1046.5, 1318.5, 1567.98];
-      for (var ci = 0; ci < chord.length; ci++) {
-        this._playPianoNote(jitter(chord[ci], 0.025), now + ci * 0.022, 0.095, 0.78, this.sfxBus);
-      }
-      return;
-    }
-
-    // Thin Spirit Crystal shatter: crisp high chime shards + light glass crack
-    var nSrc = ctx.createBufferSource();
-    nSrc.buffer = this.pinkBuffer;
-    var nFilt = ctx.createBiquadFilter();
-    nFilt.type = 'highpass';
-    nFilt.frequency.setValueAtTime(2100, now);
-    var nG = ctx.createGain();
-    nG.gain.setValueAtTime(0.001, now);
-    nG.gain.linearRampToValueAtTime(0.24, now + 0.008);
-    nG.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    nSrc.connect(nFilt);
-    nFilt.connect(nG);
-    nG.connect(this.sfxBus);
-    nSrc.start(now, Math.random() * 1.2, 0.18);
-
-    var shards = [1174.66, 1567.98, 2093.0];
-    for (var si = 0; si < shards.length; si++) {
-      this._playPianoNote(jitter(shards[si], 0.04), now + si * 0.018, 0.075, 0.36, this.sfxBus);
-    }
+    if (!this._allowAction('shatter', 0.09, 0.21)) return;
+    this._combatNoise(4150, 870, 0.48, 0.165);
+    this._combatNoise(2350, 450, isHeavy ? 0.5 : 0.32, 0.15, 0.045);
   };
 
   AudioEngine.prototype.playSealDeflect = function () {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    var ctx = this.ctx;
-    var now = ctx.currentTime;
-
-    // Muted stone/crystal bounce thud
-    var thud = ctx.createOscillator();
-    thud.type = 'triangle';
-    thud.frequency.setValueAtTime(190, now);
-    thud.frequency.exponentialRampToValueAtTime(72, now + 0.11);
-    var tg = ctx.createGain();
-    tg.gain.setValueAtTime(0.24, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-    thud.connect(tg);
-    tg.connect(this.sfxBus);
-    thud.start(now);
-    thud.stop(now + 0.14);
-
-    // Metallic dissonant ping signaling "needs Heavy / Spin!"
-    this._playPianoNote(jitter(370.0, 0.03), now, 0.08, 0.22, this.sfxBus);
-    this._playPianoNote(jitter(493.88, 0.03), now + 0.01, 0.065, 0.20, this.sfxBus);
+    if (!this._allowAction('deflect', 0.09, 0.115)) return;
+    this._combatNoise(2800, 360, 0.57, 0.094);
+    this._actionTone(230, 104, 0.11, 0.09);
   };
 
   AudioEngine.prototype.playPogoOrb = function () {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    var ctx = this.ctx;
-    var now = ctx.currentTime;
-
-    // Elastic buoyant spring chime
-    var osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(jitter(330, 0.04), now);
-    osc.frequency.exponentialRampToValueAtTime(jitter(740, 0.04), now + 0.12);
-    var g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.22, now + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-    osc.connect(g);
-    g.connect(this.sfxBus);
-    if (this.reverbIn) g.connect(this.reverbIn);
-    osc.start(now);
-    osc.stop(now + 0.28);
-
-    this._playPianoNote(jitter(987.77, 0.03), now + 0.02, 0.085, 0.42, this.sfxBus);
+    if (!this._allowAction('pogo', 0.1, 0.14)) return;
+    this._combatNoise(320, 1650, 0.48, 0.13);
   };
 
   AudioEngine.prototype.playRespawn = function () {

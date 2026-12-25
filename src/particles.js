@@ -44,6 +44,21 @@
     }
   };
 
+  Particles.prototype.spawnCutSparks = function (x, y, dx, dy, strong) {
+    var style = window.Game.Config.attackStyle;
+    var axis = Math.atan2(dy, dx);
+    for (var i = 0; i < (strong ? 16 : 10); i++) {
+      var angle = axis + (i % 2 ? 0.65 : -0.8) + (i % 4 < 2 ? 0 : Math.PI) + Math.random() * 0.36;
+      var speed = 150 + Math.random() * (strong ? 330 : 205);
+      this.dots.push({
+        x: x, y: y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+        size: 0.7 + Math.random() * 1.6, life: 0, duration: 0.09 + Math.random() * 0.12,
+        drag: 5, color: i % 3 ? style.core : style.edge, streak: true
+      });
+    }
+    this.spawnBurst(x, y, 5, 35, 125, style.edge, 0.6, 1.6, 0.12, 0.24);
+  };
+
   Particles.prototype.spawnDust = function (x, y, dirX, count, color) {
     for (var i = 0; i < count; i++) {
       this.dots.push({

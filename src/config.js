@@ -2,6 +2,15 @@
   window.Game = window.Game || {};
 
   window.Game.Config = {
+    element: 'wind',
+    attackStyles: {
+      wind: {
+        core: '#FFFFFF', edge: '#DCEEF5', outline: '#101827',
+        sweepHz: 2850, snapHz: 4900, bassHz: 62, chargeHz: 180
+      }
+    },
+    get attackStyle() { return this.attackStyles[this.element] || this.attackStyles.wind; },
+
     // Timing
     FIXED_DT: 1 / 120,
     MAX_FRAME_DT: 0.05,
@@ -57,6 +66,7 @@
     DIVE_SPEED: 760,
     LEDGE_REACH: 24,
     DASH_DURATION: 0.16,
+    CYCLONE_CHORD_TIME: 0.04,
     DASH_COOLDOWN: 0.14,
     DASH_END_SPEED: 420,
 

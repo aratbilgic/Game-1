@@ -211,10 +211,6 @@
       earTwitch: 0,
       // Attack / Slash combo visual state
       lastAttackId: 0,
-      slashes: [],
-      heavyWaves: [],
-      chargeMotes: [],
-      chargeMoteTimer: 0,
       airSpinAngle: 0,
       // Wall cling / climb / slide
       wallBlend: 0,
@@ -867,7 +863,10 @@
       player.vy < -360 &&
       sp.prevVy - player.vy > 250;
 
-    if (wallJumpTriggered || airJumpTriggered) {
+    var pogo = sp.pogoPending;
+    sp.pogoPending = false;
+    if (pogo || wallJumpTriggered || airJumpTriggered) {
+      sp.pogoFlipId = pogo ? player.attackId : null;
       sp.flipActive = true;
       sp.flipTime = 0;
       sp.flipDur = 0.36;
@@ -973,6 +972,8 @@
       sp.skidTimer = Math.max(0, sp.skidTimer - dt);
     }
 
+    // The swing that caused a pogo must not cancel its own flip.
+    var interruptsFlip = player.attackActive && sp.pogoFlipId !== player.attackId;
     // Advance / cancel 360° somersault
     if (
       player.onGround ||
@@ -980,7 +981,7 @@
       player.dashTimer > 0 ||
       player.bashing ||
       player.bashMomentumTimer > 0.03 ||
-      player.attackActive
+      interruptsFlip
     ) {
       sp.flipActive = false;
       sp.flipAngle = 0;
@@ -995,14 +996,11 @@
       }
     }
 
-    // Detect newly triggered spirit slash / skill -> spawn VFX, whip ears/tail opposite, spray sparks
+    // One impulse per swing. Pose and blade are sampled from the same physics clock.
     if (player.activeAttack && player.attackId !== sp.lastAttackId) {
       sp.lastAttackId = player.attackId;
-      var atkKind = player.attackKind || 'combo1';
-      var atkDir = player.attackDir || player.facing;
-      var pcxA = player.x + player.w * 0.5;
-      var pcyA = player.y + player.h - 20;
-
+      var atkKind = player.attackKind;
+      var atkDir = player.attackDir;
       // Opposite-direction Verlet whip impulse on ears & tail for full-body momentum!
       var whipPower = atkKind === 'heavy' ? 4.4 : atkKind === 'combo3' || atkKind === 'spin' ? 3.6 : 2.5;
       // Verlet stores the prior step's displacement, not a per-second velocity.
@@ -1023,153 +1021,12 @@
         sp.tail[wi].oy -= wyImp * 0.85 * (wi / sp.tail.length);
       }
 
-      if (atkKind === 'heavy') {
-        // Advancing Heavy Spirit Blast shockwave crescent
-        sp.heavyWaves.push({
-          x: pcxA + atkDir * 16,
-          y: pcyA - 2,
-          dir: atkDir,
-          vx: atkDir * 290,
-          life: 0,
-          dur: 0.36,
-          r0: 26,
-          r1: 112
-        });
-        sp.slashes.push({
-          kind: 'heavy',
-          dir: atkDir,
-          ox: atkDir * 16,
-          oy: -22,
-          life: 0,
-          dur: 0.30,
-          radius: 78,
-          thick: 20
-        });
-        sp.sx = 1.30;
-        sp.sy = 0.76;
-        jc.auraBoost = 1.0;
-      } else if (atkKind === 'spin') {
-        sp.slashes.push({
-          kind: 'spin',
-          dir: atkDir,
-          ox: 0,
-          oy: -18,
-          life: 0,
-          dur: 0.36,
-          radius: 56,
-          thick: 15
-        });
-        sp.sx = 1.18;
-        sp.sy = 0.88;
-        jc.auraBoost = 1.0;
-      } else {
-        var slDur = atkKind === 'combo3' ? 0.24 : atkKind === 'uppercut' ? 0.23 : atkKind === 'dashStrike' ? 0.20 : atkKind === 'pogo' ? 0.20 : 0.18;
-        var slRad = atkKind === 'combo3' ? 54 : atkKind === 'uppercut' ? 44 : atkKind === 'dashStrike' ? 46 : atkKind === 'pogo' ? 38 : atkKind === 'combo2' ? 42 : 40;
-        var slThick = atkKind === 'combo3' ? 16 : atkKind === 'dashStrike' ? 14 : 12.5;
-        var slOx = atkKind === 'pogo' ? 0 : atkKind === 'combo3' ? atkDir * 8 : atkKind === 'dashStrike' ? atkDir * 18 : atkDir * 8;
-        var slOy = atkKind === 'pogo' ? 2 : atkKind === 'uppercut' ? -30 : -20;
-
-        sp.slashes.push({
-          kind: atkKind,
-          dir: atkDir,
-          ox: slOx,
-          oy: slOy,
-          life: 0,
-          dur: slDur,
-          radius: slRad,
-          thick: slThick
-        });
-        sp.sx = atkKind === 'combo3' || atkKind === 'dashStrike' ? 1.24 : 1.15;
-        sp.sy = atkKind === 'combo3' || atkKind === 'dashStrike' ? 0.82 : 0.89;
-        jc.auraBoost = Math.max(jc.auraBoost, atkKind === 'combo3' ? 1.0 : 0.78);
-      }
-
-      sp.vsx = 0;
-      sp.vsy = 0;
-
-      // Directional neon spark burst
-      var sparkCount = atkKind === 'heavy' ? 8 : atkKind === 'combo3' || atkKind === 'spin' ? 6 : 3;
-      for (i = 0; i < sparkCount; i++) {
-        var spreadAng =
-          atkKind === 'spin'
-            ? (i / sparkCount) * Math.PI * 2
-            : atkKind === 'pogo'
-              ? Math.PI * 0.5 + ((i / sparkCount) - 0.5) * 1.4
-              : atkKind === 'uppercut'
-                ? -Math.PI * 0.35 + ((i / sparkCount) - 0.5) * 1.1
-                : ((i / sparkCount) - 0.5) * 1.35;
-        var sSpd = (atkKind === 'heavy' ? 190 : atkKind === 'combo3' ? 150 : 100) + Math.random() * 150;
-        var sxVel = atkKind === 'spin' || atkKind === 'pogo'
-          ? Math.cos(spreadAng) * sSpd
-          : Math.cos(spreadAng) * sSpd * atkDir;
-        var syVel = Math.sin(spreadAng) * sSpd;
-        this._ambientDust.push({
-          x: pcxA + (atkKind === 'pogo' ? 0 : atkDir * (12 + Math.random() * 16)),
-          y: pcyA + (atkKind === 'pogo' ? 18 : (Math.random() - 0.5) * 18),
-          vx: sxVel + player.vx * 0.16,
-          vy: syVel - 10,
-          size: 1.5 + Math.random() * (atkKind === 'heavy' ? 2.6 : 1.7),
-          life: 0,
-          dur: 0.20 + Math.random() * 0.18,
-          color: i % 3 === 0 ? 'rgba(255, 255, 255, 0.96)' : 'rgba(95, 255, 248, 0.92)'
-        });
-      }
     }
-
-    // Tick active crescent slashes & advancing heavy shockwaves
-    for (j = sp.slashes.length - 1; j >= 0; j--) {
-      sp.slashes[j].life += dt;
-      if (sp.slashes[j].life >= sp.slashes[j].dur) sp.slashes.splice(j, 1);
-    }
-    for (j = sp.heavyWaves.length - 1; j >= 0; j--) {
-      var hw = sp.heavyWaves[j];
-      hw.life += dt;
-      hw.x += hw.vx * dt;
-      hw.vx *= Math.max(0, 1 - 2.6 * dt);
-      if (hw.life >= hw.dur) sp.heavyWaves.splice(j, 1);
-    }
-
-    // Spawn radially inward-pulling energy motes while charging Heavy Blast
-    if (player.chargingHeavy) {
-      sp.chargeMoteTimer -= dt;
-      if (sp.chargeMoteTimer <= 0) {
-        sp.chargeMoteTimer = player.heavyChargeReady ? 0.022 : 0.036;
-        var mAng = Math.random() * Math.PI * 2;
-        var mDist = 42 + Math.random() * 26;
-        sp.chargeMotes.push({
-          ang: mAng,
-          dist: mDist,
-          speed: 125 + Math.random() * 75,
-          size: 1.4 + Math.random() * 1.8,
-          ready: player.heavyChargeReady
-        });
-        if (sp.chargeMotes.length > 26) sp.chargeMotes.shift();
-      }
-      jc.auraBoost = Math.max(jc.auraBoost, clamp(player.heavyChargeTime / 0.55, 0.2, 1.0));
-    }
-    for (j = sp.chargeMotes.length - 1; j >= 0; j--) {
-      sp.chargeMotes[j].dist -= sp.chargeMotes[j].speed * dt;
-      sp.chargeMotes[j].ang += dt * 1.8;
-      if (sp.chargeMotes[j].dist <= 4) sp.chargeMotes.splice(j, 1);
-    }
-
-    // Full-body spin angle for Combo 3 (360°), Whirlwind Spin (1.5 turns = 540°), & Air slash
-    if (player.attackActive) {
-      var au = clamp(player.attackTimer / Math.max(0.01, player.attackDuration), 0, 1);
-      if (player.attackKind === 'spin') {
-        var sEase = 1 - Math.pow(1 - au, 1.85);
-        sp.flipAngle = player.attackDir * sEase * Math.PI * 3.0; // 1.5 full rotations!
-      } else if (player.attackKind === 'combo3') {
-        var c3Ease = 1 - Math.pow(1 - au, 2.2);
-        sp.flipAngle = player.attackDir * c3Ease * Math.PI * 2.0; // 360° spinning finisher!
-      } else if (player.attackKind === 'air') {
-        var airEase = 1 - Math.pow(1 - au, 2.3);
-        sp.flipAngle = player.attackDir * airEase * Math.PI * 2.0;
-      } else {
-        sp.flipAngle = 0;
-      }
-    } else if (!sp.flipActive) {
+    if (interruptsFlip) {
+      sp.flipActive = false;
       sp.flipAngle = 0;
+      sp.flipRing = null;
+      sp.flipArc.length = 0;
     }
 
     if (sp.flipRing) {
@@ -1180,16 +1037,14 @@
     // 3. Determine Primary Animation State
     if (player.bashing) {
       sp.state = 'bashAim';
+    } else if (interruptsFlip) {
+      sp.state = 'attack';
     } else if (player.bashMomentumTimer > 0.03) {
       sp.state = 'bashLaunch';
     } else if (player.dashTimer > 0) {
       sp.state = 'dash';
     } else if (clinging) {
       sp.state = sp.wallClimbing ? 'wallClimb' : 'wallSlide';
-    } else if (player.chargingHeavy) {
-      sp.state = 'chargeHeavy';
-    } else if (player.attackActive) {
-      sp.state = 'attack';
     } else if (sp.flipActive) {
       sp.state = 'flip';
     } else if (!player.onGround) {
@@ -1209,7 +1064,7 @@
     // Speed+time-gated Bipedal (0.0) <-> Quadruped Gallop (1.0) Posture Blend
     // Requires >=82% max speed for >=0.60s continuous sprint (computed with hysteresis in player.js)
     var targetQuad = (player.onGround && sp.state === 'run' && player.quadSprintReady) ? 1 : 0;
-    var quadRate = player.attackActive || player.chargingHeavy
+    var quadRate = player.attackActive
       ? 30 // instant yet smooth upright pop to combat stance
       : !player.onGround
         ? 20 // agile spring-open into bipedal jump/air pose
@@ -1271,11 +1126,7 @@
     var groundAy = player.y + player.h;
     var wallAx = sp.wallSide > 0 ? player.x + player.w : player.x;
     var wallAy = player.y + player.h * 0.5 + 3;
-    // Energetic shiver while charging Heavy Spirit Blast
-    var chShake = player.chargingHeavy
-      ? Math.sin(this._realTime * 64) * (1.2 + (player.heavyChargeReady ? 1.4 : clamp(player.heavyChargeTime / 0.55, 0, 1)))
-      : 0;
-    sp.anchorX = groundAx + (wallAx - groundAx) * wb + chShake;
+    sp.anchorX = groundAx + (wallAx - groundAx) * wb;
     sp.anchorY = groundAy + (wallAy - groundAy) * wb;
 
     var freeAngle = 0;
@@ -1290,19 +1141,29 @@
     } else if (sp.state === 'dash') {
       freeAngle = 0;
     } else if (sp.state === 'attack') {
-      var atkP = clamp(player.attackTimer / Math.max(0.01, player.attackDuration), 0, 1);
-      var atkWave = Math.sin(atkP * Math.PI);
-      var ak = player.attackKind;
-      var atkLean =
-        ak === 'heavy' ? -0.26
-          : ak === 'dashStrike' ? 0.28
-            : ak === 'uppercut' ? -0.18
-              : ak === 'combo2' ? -0.14
-                : ak === 'pogo' ? 0.22
-                  : 0.16;
-      freeAngle = player.attackDir * atkLean * atkWave;
-    } else if (sp.state === 'chargeHeavy') {
-      freeAngle = player.facing * 0.16;
+      var kind = player.attackKind;
+      var phase = player.attackTimer / player.attackDuration;
+      var rise = kind === 'combo2' || kind === 'uppercut';
+      var plunge = kind === 'pogo';
+      var thrust = kind === 'dashStrike';
+      var wide = kind === 'heavy' || kind === 'combo3';
+      var cyclone = kind === 'spin';
+      var coil = kind === 'heavy' || thrust ? 0 : clamp(1 - phase / 0.16, 0, 1);
+      var cut = 1 - Math.pow(1 - clamp((phase + (player.attackStartup ? -0.09 : 0.08)) / 0.38, 0, 1), 3);
+      var settle = 1 - Math.pow(clamp((phase - 0.49) / 0.51, 0, 1), 2);
+      var swing = cut * settle;
+      var twist = Math.sin(phase * Math.PI * 6);
+      var rising = kind === 'heavy';
+      var thrustBeat = Math.sin(Math.PI * phase);
+      if (rising) {
+        coil = Math.sin(Math.PI * Math.min(1, phase / 0.32));
+        swing = Math.sin(Math.PI * clamp((phase - 0.15) / 0.85, 0, 1));
+      }
+      // Render-only lunge leaves the simulation anchor and platform collision untouched.
+      sp.anchorX += player.attackDir * (rising ? swing * 10 - coil * 4 : cyclone ? thrustBeat * 4 : swing * 5);
+      sp.anchorY += rising ? coil * 5 - swing * 4 : cyclone ? 2 * twist : 0;
+      var lean = rise ? -0.24 : plunge ? 0.63 : thrust ? 0.54 : wide ? 0.35 : 0.25;
+      freeAngle = player.attackDir * (rising ? coil * 0.49 - swing * 0.31 : cyclone ? twist * 0.15 : lean * (swing - coil * 0.72));
     } else if (sp.state === 'run') {
       // Energetic forward-leaning athletic 2-legged run (0.16 rad) deepening into gallop
       freeAngle = clamp(player.vx / 345, -1, 1) * (0.16 + 0.04 * sp.quadBlend);
@@ -1331,175 +1192,52 @@
     var tArch = 0;
     var tHeadTilt = 0;
 
-    if (sp.state === 'chargeHeavy') {
-      // Deep coiled crouch gathering surging spirit energy before Heavy Blast!
-      var hcProg = clamp(player.heavyChargeTime / 0.55, 0, 1);
-      var hcPulse = Math.sin(this._realTime * (player.heavyChargeReady ? 42 : 22)) * 1.1;
-      tHipX = -3.8;
-      tHipY = -11.0 + hcProg * 2.2 + hcPulse * 0.5;
-      tChestX = 2.8;
-      tChestY = -17.2 + hcProg * 2.6 + hcPulse;
-      tHeadX = 5.4;
-      tHeadY = -24.5 + hcProg * 2.4 + hcPulse;
-      tArch = 3.8 + hcProg * 2.2;
-      tHeadTilt = 0.20;
-
-      tBlX = -9.0; tBlY = 0;
-      tBrX = 6.5;  tBrY = 0;
-      tFlX = 9.5;  tFlY = -8.0 + hcPulse;
-      tFrX = -6.5; tFrY = -12.0 - hcPulse;
-    } else if (sp.state === 'attack') {
+    if (sp.state === 'attack') {
       // Coil until the first active frame, then release and settle.
-      var ap = clamp(player.attackTimer / Math.max(0.01, player.attackDuration), 0, 1);
-      var winding = player.attackId !== sp.lastAttackId;
-      var sw = winding ? -0.34 : 1 - 0.8 * Math.pow(Math.max(0, (ap - 0.44) / 0.56), 2);
-      var follow = Math.sin(ap * Math.PI);
-      var kind = player.attackKind;
-
-      if (kind === 'combo1') {
-        // Hit 1: Full-body hip twist + low shoulder drop + horizontal forward lunge slash
-        tHipX = -2.2 + sw * 4.5;
-        tHipY = -13.8;
-        tChestX = 1.0 + sw * 6.5;
-        tChestY = -21.2 + follow * 1.4;
-        tHeadX = 3.2 + sw * 6.8;
-        tHeadY = -29.8 + follow * 1.2;
-        tArch = -2.0 + sw * 3.8;
-        tHeadTilt = -0.09 * follow;
-
-        tBlX = -9.5; tBlY = 0;
-        tBrX = 8.2;  tBrY = 0;
-        tFlX = lerp(-12.0, 21.0, clamp(sw, 0, 1));
-        tFlY = -20.5 + Math.sin(clamp(sw, 0, 1) * Math.PI) * 3.8;
-        tFrX = lerp(9.0, -11.5, clamp(sw, 0, 1));
-        tFrY = -18.0;
-      } else if (kind === 'combo2') {
-        // Hit 2: Deep low coil -> explosive rising reverse diagonal cleave!
-        tHipX = -1.2 + sw * 3.2;
-        tHipY = lerp(-12.0, -16.2, clamp(sw, 0, 1));
-        tChestX = 1.5 + sw * 4.8;
-        tChestY = lerp(-19.5, -26.2, clamp(sw, 0, 1));
-        tHeadX = 3.5 + sw * 4.5;
-        tHeadY = lerp(-28.0, -35.0, clamp(sw, 0, 1));
-        tArch = lerp(3.4, -3.5, clamp(sw, 0, 1));
-        tHeadTilt = lerp(0.16, -0.18, clamp(sw, 0, 1));
-
-        tBlX = -8.5; tBlY = 0;
-        tBrX = 7.5;  tBrY = 0;
-        tFlX = lerp(-4.0, 18.5, clamp(sw, 0, 1));
-        tFlY = lerp(-9.0, -37.5, clamp(sw, 0, 1));
-        tFrX = lerp(10.0, -11.0, clamp(sw, 0, 1));
-        tFrY = lerp(-24.0, -12.0, clamp(sw, 0, 1));
-      } else if (kind === 'combo3') {
-        // Hit 3 (360° Finisher): Tucked spinning body + heroic wide energy cleave
-        tHipX = -2.2 + sw * 3.8;
-        tHipY = -14.5;
-        tChestX = 2.8 + sw * 5.2;
-        tChestY = -22.8;
-        tHeadX = 5.4 + sw * 5.4;
-        tHeadY = -30.5;
-        tArch = -3.0 * follow;
-        tHeadTilt = -0.12 * follow;
-
-        tBlX = -9.5; tBlY = -2.0;
-        tBrX = 9.0;  tBrY = -4.0;
-        tFlX = lerp(-11.0, 22.0, clamp(sw, 0, 1));
-        tFlY = -21.5;
-        tFrX = lerp(8.0, -13.0, clamp(sw, 0, 1));
-        tFrY = -24.5;
-      } else if (kind === 'uppercut') {
-        // Quadruped Sprint -> Leaping sliding uppercut!
-        tHipX = -2.5;
-        tHipY = -13.5;
-        tChestX = 2.5;
-        tChestY = -24.8;
-        tHeadX = 4.5;
-        tHeadY = -34.2;
-        tArch = -3.2;
-        tHeadTilt = -0.22;
-
-        tBlX = -8.5; tBlY = 3.5;
-        tBrX = 5.5;  tBrY = -8.0;
-        tFlX = lerp(4.0, 15.5, clamp(sw, 0, 1));
-        tFlY = lerp(-10.0, -40.0, clamp(sw, 0, 1));
-        tFrX = -9.5; tFrY = -14.0;
-      } else if (kind === 'dashStrike') {
-        // Dash + Attack -> Stretched piercing forward lance!
-        tHipX = -11.5;
-        tHipY = -16.5;
-        tChestX = 6.5;
-        tChestY = -17.5;
-        tHeadX = 14.5;
-        tHeadY = -19.2;
-        tArch = -2.0;
-        tHeadTilt = -0.06;
-
-        tBlX = -21.0; tBlY = -14.0;
-        tBrX = -17.0; tBrY = -17.0;
-        tFlX = 23.0;  tFlY = -17.0;
-        tFrX = -10.0; tFrY = -14.5;
-      } else if (kind === 'pogo') {
-        // Downward Pogo Slash: tucked body overhead, legs drawn up, claw cleaving straight DOWN!
-        tHipX = -2.5;
-        tHipY = -17.5;
-        tChestX = 2.0;
-        tChestY = -24.5;
-        tHeadX = 4.2;
-        tHeadY = -32.2;
-        tArch = 3.2;
-        tHeadTilt = 0.24;
-
-        tBlX = -6.5; tBlY = -8.5;
-        tBrX = 5.5;  tBrY = -10.5;
-        tFlX = lerp(12.0, 0.5, clamp(sw, 0, 1));
-        tFlY = lerp(-14.0, 6.0, clamp(sw, 0, 1));
-        tFrX = -9.0; tFrY = -25.0;
-      } else if (kind === 'spin') {
-        // 1.5-turn Whirlwind Vortex: compact dynamic spin flare with arms wide!
-        tHipX = -1.5;
-        tHipY = -15.0;
-        tChestX = 1.8;
-        tChestY = -23.5;
-        tHeadX = 3.6;
-        tHeadY = -31.8;
-        tArch = 2.6;
-        tHeadTilt = 0.08;
-
-        tBlX = -6.5; tBlY = -3.0;
-        tBrX = 6.5;  tBrY = -3.5;
-        tFlX = 19.5; tFlY = -22.5;
-        tFrX = -17.5; tFrY = -21.5;
-      } else if (kind === 'heavy') {
-        // Heavy Spirit Blast release: dramatic chest-open recoil burst!
-        tHipX = -4.0;
-        tHipY = -13.5;
-        tChestX = -2.5 + sw * 6.5;
-        tChestY = -22.0;
-        tHeadX = -1.0 + sw * 6.5;
-        tHeadY = -30.5;
-        tArch = -3.8 * follow;
-        tHeadTilt = -0.14 * follow;
-
-        tBlX = -11.5; tBlY = 0;
-        tBrX = 8.5;   tBrY = 0;
-        tFlX = 20.5;  tFlY = -22.0;
-        tFrX = -12.5; tFrY = -24.5;
-      } else {
-        // Agile mid-air slash
-        tHipX = -1.5;
-        tHipY = -15.5;
-        tChestX = 2.0;
-        tChestY = -24.0;
-        tHeadX = 4.5;
-        tHeadY = -32.0;
-        tArch = 3.0 * follow;
-        tHeadTilt = 0.08;
-
-        tBlX = -5.5; tBlY = -4.0;
-        tBrX = 5.0;  tBrY = -8.5;
-        tFlX = lerp(-8.0, 20.0, clamp(sw, 0, 1));
-        tFlY = lerp(-30.0, -14.0, clamp(sw, 0, 1));
-        tFrX = -9.5; tFrY = -22.0;
+      // Opposing shoulders and a planted rear foot keep the blade's direction readable.
+      var reachX = (wide ? 8 : thrust ? 10 : 5) * swing - 4 * coil;
+      var lift = rise ? 4 * swing - 3 * coil : -2.5 * swing;
+      var stroke = (rise ? 1 : -1) * (1 - 2 * cut) * settle;
+      var stride = player.onGround ? Math.sin(sp.runPhase) * clamp(absVx / 300, 0, 1) : 0;
+      sp.runPhase += dt * 15;
+      tHipX = reachX * 0.45 - 1;
+      tHipY = -14 - lift * 0.45 + 2 * coil;
+      tChestX = 1 + reachX;
+      tChestY = -23 - lift + 2 * coil;
+      tHeadX = 3 + reachX * 1.22;
+      tHeadY = tChestY - 8;
+      tHeadTilt = stroke * 0.19;
+      tArch = 3 * (swing - coil);
+      tBlX = -8 - swing * 4 + stride * 6;
+      tBrX = 7 + swing * 3 - stride * 6;
+      tBlY = player.onGround ? Math.min(0, stride * 5) : -7;
+      tBrY = player.onGround ? Math.min(0, -stride * 5) : -3;
+      tFlX = tChestX + 6 + swing * 10 - coil * 14;
+      tFlY = tChestY + 15 * stroke;
+      tFrX = tChestX - 5 - swing * 9 + coil * 12;
+      tFrY = tChestY - 7 * stroke;
+      if (rising) {
+        var sweepAngle = 2.36 - 3.026 * player.heavyTravel(player.attackTimer - player.attackStartup);
+        tFlX = tChestX + Math.cos(sweepAngle) * 17;
+        tFlY = tChestY + Math.sin(sweepAngle) * 18;
+        tFrX = tChestX - swing * 13;
+        tFrY = tChestY + swing * 9;
+        tHeadTilt = coil * 0.26 - swing * 0.3;
+      } else if (cyclone) {
+        tFlX = 18 * twist; tFrX = -tFlX;
+        tFlY = -23 + 5 * Math.cos(phase * Math.PI * 6);
+        tFrY = -44 - tFlY;
+        tHeadX = 5 * twist; tChestX = 3 * twist;
+        tBlX = -9 * twist; tBrX = 9 * twist;
+      } else if (plunge || kind === 'uppercut') {
+        var vertical = plunge ? 1 : -1;
+        tFlX = 6 + 10 * (1 - cut);
+        tFlY = tChestY + vertical * (17 * swing - 9 * coil);
+        tFrY = tChestY - vertical * 8;
+        tBrY = plunge ? -10 : tBrY;
+      } else if (thrust) {
+        tFlY = -22; tFlX = 27; tFrX = -13;
+        tBlX = -17; tBrX = -8;
       }
     } else if (sp.state === 'run') {
       var speedRatio = clamp(absVx / 345, 0.30, 1.35);
@@ -1787,6 +1525,16 @@
       tBrX = 3.4;                      tBrY = 0;
     }
 
+    if (player.chargeSource === 'heavy' && !player.attackActive) {
+      var tension = player.chargeProgress();
+      tHipY += tension * 2;
+      tChestX -= tension * 4;
+      tHeadX -= tension * 3;
+      tHeadTilt += tension * 0.16;
+      tFlX -= tension * 12;
+      tFlY += tension * 5;
+    }
+
     // Transfer weight through the shoulders while the feet stay planted.
     var acceleration = (player.vx - (sp.previousSpeed || 0)) / dt;
     sp.previousSpeed = player.vx;
@@ -1806,8 +1554,8 @@
       if (sp.impact.age > 0.14) sp.impact = null;
     }
     var recoil = sp.recoil || 0;
-    tChestX -= recoil * 2.6;
-    tHeadX -= recoil * 3.8;
+    tChestX -= recoil * 3.8;
+    tHeadX -= recoil * 5.4;
     tHeadTilt -= recoil * 0.10;
     sp.recoil = recoil * Math.exp(-24 * dt);
     var poseRate = sp.state === 'attack' || sp.state === 'dash' || sp.state === 'bashLaunch'
@@ -1928,12 +1676,11 @@
 
     // Ear desired world direction
     var earDirX, earDirY, earStiff, earGrav;
-    if (player.chargingHeavy) {
-      // Surging spirit energy lifts ears straight skyward!
-      earDirX = -facingSign * 0.14;
-      earDirY = -0.99;
-      earStiff = 1200;
-      earGrav = -520;
+    if (player.attackActive && (cyclone || rising)) {
+      earDirX = facingSign * (cyclone ? -twist : -0.75);
+      earDirY = cyclone ? -0.55 : -0.8 + swing;
+      earStiff = 1380;
+      earGrav = 0;
     } else if (highEnergy) {
       earDirX = vDirX;
       earDirY = vDirY;
@@ -1976,14 +1723,26 @@
     var earSpread = sp.state === 'idle' || sp.state === 'apex' ? 0.36 : 0.09;
     this._stepVerletChain(sp.earBack, earBRoot.x, earBRoot.y, 4.8, earGrav, earWindX * 0.9, earWindY * 0.9, earDirX + facingSign * earSpread, earDirY - 0.15, earStiff * 0.92, 0.83, dt);
 
+    // Blend the live Verlet chain into a coil, then unwind back to the moving tail.
+    var rolling = player.attackActive && player.attackKind === 'spin';
+    var windingTail = player.chargeSource && player.chargeSource !== 'heavy';
+    var growth = windingTail ? clamp((player.chargeProgress() - 0.16) / 0.84, 0, 1) : 0;
+    if (rolling) growth = Math.min(1, (player.attackDuration - player.attackTimer) / 0.064);
+    var target = growth * growth * (3 - 2 * growth);
+    sp.coil = lerp(sp.coil || 0, target, 1 - Math.exp(-dt * (rolling ? 63 : 31)));
+    if (sp.coil < 0.01) sp.coil = 0;
+    if (rolling) {
+      var turnTime = player.attackTimer / player.attackDuration;
+      sp.wheelTurn = 6 * Math.PI * turnTime * (1.3 - turnTime * 0.3);
+    } else if (!sp.coil || windingTail) sp.wheelTurn = 0;
+
     // Tail desired world direction (7 Verlet nodes)
     var tailDirX, tailDirY, tailStiff, tailGrav;
-    if (player.chargingHeavy) {
-      // Surging energy lifts tail dramatically upward!
-      tailDirX = -facingSign * 0.28;
-      tailDirY = -0.96;
-      tailStiff = 1150;
-      tailGrav = -520;
+    if (player.attackActive && (cyclone || rising)) {
+      tailDirX = facingSign * (cyclone ? -Math.cos(phase * Math.PI * 6) : -1);
+      tailDirY = cyclone ? -0.4 + twist * 0.55 : coil - swing;
+      tailStiff = 1280;
+      tailGrav = 0;
     } else if (highEnergy) {
       tailDirX = vDirX;
       tailDirY = vDirY;
@@ -2252,7 +2011,8 @@
   };
 
   Renderer.prototype.showImpact = function (x, y, type) {
-    this._spirit.impact = { x: x, y: y, age: 0, size: type === 'heavy' ? 29 : 19 };
+    if (type === 'pogo') this._spirit.pogoPending = true;
+    this._spirit.impact = { x: x, y: y, age: 0, size: type === 'heavy' ? 40 : 27 };
     this._spirit.recoil = type === 'heavy' ? 1.35 : type === 'pogo' ? 0.35 : 0.85;
   };
 
@@ -2261,10 +2021,7 @@
     var jc = this._juice;
     if (!sp.initialized) return;
 
-    var highEnergy =
-      sp.state === 'dash' ||
-      sp.state === 'bashLaunch' ||
-      (player.attackActive && (player.attackKind === 'dashStrike' || player.attackKind === 'spin' || player.attackKind === 'heavy'));
+    var highEnergy = !player.attackActive && (sp.state === 'dash' || sp.state === 'bashLaunch');
 
     // Unified frameless lineless palette: cool pale cyan for far depth limbs vs pure glowing white-ice core
     var farFill = player.dashAvailable ? '#83c9ef' : '#669ac8';
@@ -2304,71 +2061,39 @@
     var auraCx = (chestW.x + hipW.x) * 0.5;
     var auraCy = (chestW.y + hipW.y) * 0.5;
 
-    // --- 1. Background Soft Halo + Neon Ribbons + Charge Rings/Motes + Ghosts (lighter blend, NO shadowBlur) ---
+    // Keep the ambient character glow separate from the wind strokes.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
-    var breathWave = Math.sin(this._realTime * 3.1);
-    var auraPulse = 1 + breathWave * 0.08 + jc.auraBoost * 0.25;
-    var haloR = (player.bashing ? 68 : player.chargingHeavy ? 64 : highEnergy ? 58 : player.dashAvailable ? 48 : 36) * auraPulse;
-    var centerAlpha = Math.min(0.30, (player.bashing || player.chargingHeavy ? 0.24 : highEnergy ? 0.22 : player.dashAvailable ? 0.14 : 0.09) + jc.auraBoost * 0.08);
+    if (!player.attackActive) {
+      var breathWave = Math.sin(this._realTime * 3.1);
+      var auraPulse = 1 + breathWave * 0.08 + jc.auraBoost * 0.25;
+      var haloR = (player.bashing ? 68 : highEnergy ? 58 : player.dashAvailable ? 48 : 36) * auraPulse;
+      var centerAlpha = Math.min(0.30, (player.bashing ? 0.24 : highEnergy ? 0.22 : player.dashAvailable ? 0.14 : 0.09) + jc.auraBoost * 0.08);
 
-    var glow = ctx.createRadialGradient(auraCx, auraCy, 3, auraCx, auraCy, haloR);
-    glow.addColorStop(0, 'rgba(225, 254, 255, ' + centerAlpha.toFixed(3) + ')');
-    glow.addColorStop(0.38, 'rgba(72, 175, 255, ' + (centerAlpha * 0.72).toFixed(3) + ')');
-    glow.addColorStop(1, 'rgba(64, 220, 230, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(auraCx, auraCy, haloR, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (player.onGround) {
-      var groundBounce = ctx.createRadialGradient(sp.anchorX, sp.anchorY, 2, sp.anchorX, sp.anchorY, 40);
-      groundBounce.addColorStop(0, 'rgba(155, 250, 245, 0.16)');
-      groundBounce.addColorStop(1, 'rgba(72, 235, 230, 0)');
-      ctx.fillStyle = groundBounce;
+      var glow = ctx.createRadialGradient(auraCx, auraCy, 3, auraCx, auraCy, haloR);
+      glow.addColorStop(0, 'rgba(225, 254, 255, ' + centerAlpha.toFixed(3) + ')');
+      glow.addColorStop(0.38, 'rgba(72, 175, 255, ' + (centerAlpha * 0.72).toFixed(3) + ')');
+      glow.addColorStop(1, 'rgba(64, 220, 230, 0)');
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.ellipse(sp.anchorX, sp.anchorY + 1, 40, 9, 0, 0, Math.PI * 2);
+      ctx.arc(auraCx, auraCy, haloR, 0, Math.PI * 2);
       ctx.fill();
-    }
 
-    // Twin neon energy ribbons streaming from Verlet ear & tail tips
-    this._drawSpiritRibbon(ctx, jc.wingTrail, '56, 248, 226', '238, 255, 252');
-    this._drawSpiritRibbon(ctx, jc.tailTrail, '72, 236, 255', '242, 255, 255');
+      if (player.onGround) {
+        var groundBounce = ctx.createRadialGradient(sp.anchorX, sp.anchorY, 2, sp.anchorX, sp.anchorY, 40);
+        groundBounce.addColorStop(0, 'rgba(155, 250, 245, 0.16)');
+        groundBounce.addColorStop(1, 'rgba(72, 235, 230, 0)');
+        ctx.fillStyle = groundBounce;
+        ctx.beginPath();
+        ctx.ellipse(sp.anchorX, sp.anchorY + 1, 40, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-    // Spin charge ring (thin rotating neon ring filling until 0.35s ready)
-    if (player.chargingSpin) {
-      var spP = clamp(player.spinChargeTime / 0.35, 0, 1);
-      var spR = 30 + (player.spinChargeReady ? Math.sin(this._realTime * 28) * 2.5 : 0);
-      var spinRot = this._realTime * (player.spinChargeReady ? 12 : 6);
-      ctx.strokeStyle = player.spinChargeReady ? 'rgba(240, 255, 255, 0.92)' : 'rgba(92, 252, 246, 0.72)';
-      ctx.lineWidth = player.spinChargeReady ? 2.6 : 1.8;
-      ctx.beginPath();
-      ctx.arc(auraCx, auraCy, spR, spinRot, spinRot + Math.PI * 2 * spP);
-      ctx.stroke();
+      // Twin neon energy ribbons streaming from Verlet ear & tail tips
+      this._drawSpiritRibbon(ctx, jc.wingTrail, '56, 248, 226', '238, 255, 252');
+      if (!sp.coil) this._drawSpiritRibbon(ctx, jc.tailTrail, '72, 236, 255', '242, 255, 255');
     }
-
-    // Heavy Spirit Blast charge ring & inward-pulling glowing motes
-    if (player.chargingHeavy) {
-      var hP = clamp(player.heavyChargeTime / 0.55, 0, 1);
-      var hR = lerp(52, 28, hP) + (player.heavyChargeReady ? Math.sin(this._realTime * 32) * 3.0 : 0);
-      ctx.strokeStyle = player.heavyChargeReady ? 'rgba(255, 255, 255, 0.94)' : 'rgba(110, 255, 250, 0.65)';
-      ctx.lineWidth = player.heavyChargeReady ? 3.2 : 2.0;
-      ctx.beginPath();
-      ctx.arc(auraCx, auraCy, hR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * hP);
-      ctx.stroke();
-    }
-    for (var cm = 0; cm < sp.chargeMotes.length; cm++) {
-      var cmt = sp.chargeMotes[cm];
-      var cmx = auraCx + Math.cos(cmt.ang) * cmt.dist;
-      var cmy = auraCy + Math.sin(cmt.ang) * cmt.dist;
-      var cma = clamp(1 - cmt.dist / 70, 0.15, 0.95);
-      ctx.fillStyle = cmt.ready ? 'rgba(255, 255, 255, ' + cma.toFixed(3) + ')' : 'rgba(120, 255, 250, ' + cma.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(cmx, cmy, cmt.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
     // 360° Somersault glowing neon ring & crescent arc
     if (sp.flipRing) {
       var frt = sp.flipRing.life / sp.flipRing.dur;
@@ -2437,7 +2162,7 @@
     }
 
     // Dash / Bash blazing energy lance
-    if (player.dashTimer > 0 || player.bashMomentumTimer > 0.03) {
+    if (!player.attackActive && (player.dashTimer > 0 || player.bashMomentumTimer > 0.03)) {
       var tailEnd = sp.tail[sp.tail.length - 1];
       var lanceGrad = ctx.createLinearGradient(headW.x, headW.y, tailEnd.x, tailEnd.y);
       lanceGrad.addColorStop(0, 'rgba(240, 255, 255, 0.55)');
@@ -2529,11 +2254,15 @@
     bctx.fill();
 
     // Flowing Verlet tail & near limbs merged cleanly with ZERO outlines!
-    var tailGrad = bctx.createLinearGradient(sp.tail[0].x, sp.tail[0].y, sp.tail[sp.tail.length - 1].x, sp.tail[sp.tail.length - 1].y);
-    tailGrad.addColorStop(0, coreFill);
-    tailGrad.addColorStop(0.65, '#a1dcff');
-    tailGrad.addColorStop(1, '#59f4ef');
-    this._drawVerletChain(bctx, sp.tail, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
+    if (!sp.coil) {
+      var tailGrad = bctx.createLinearGradient(sp.tail[0].x, sp.tail[0].y, sp.tail[sp.tail.length - 1].x, sp.tail[sp.tail.length - 1].y);
+      tailGrad.addColorStop(0, coreFill);
+      tailGrad.addColorStop(0.65, '#a1dcff');
+      tailGrad.addColorStop(1, '#59f4ef');
+      this._drawVerletChain(bctx, sp.tail, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
+    } else {
+      drawThornTail(ctx, sp, player);
+    }
 
     this._drawSeamlessLimb(bctx, blRoot, blJoint, blPaw, 3.85, 2.55, 1.8, coreFill);
     this._drawSeamlessLimb(bctx, flRoot, flJoint, flPaw, 3.35, 2.2, 1.7, coreFill);
@@ -2580,7 +2309,7 @@
       bctx.ellipse(eyeX, eyeY, 2.85, 3.45 * blinkScale, -0.18, 0, Math.PI * 2);
       bctx.fill();
 
-      bctx.fillStyle = player.bashing || player.chargingHeavy ? '#96fffc' : '#185681';
+      bctx.fillStyle = player.bashing ? '#96fffc' : '#185681';
       bctx.beginPath();
       bctx.ellipse(eyeX + 0.2, eyeY + 1.05 * blinkScale, 1.35, 0.95 * blinkScale, 0, 0, Math.PI * 2);
       bctx.fill();
@@ -2595,206 +2324,344 @@
     // --- 3. Composite Offscreen Buffer onto Main Canvas (1 soft unified outer rim glow + crisp silhouette) ---
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = player.chargingHeavy ? 0.28 : highEnergy ? 0.24 : 0.16;
+    ctx.globalAlpha = highEnergy ? 0.24 : 0.16;
     ctx.drawImage(this._spiritBuf, bufCx - 67.2, bufCy - 67.2, 134.4, 134.4);
     ctx.restore();
 
+    if (player.attackActive && player.attackKind === 'spin') {
+      ctx.save();
+      ctx.translate(bufCx, bufCy);
+      for (var blur = 1; blur <= 2; blur++) {
+        ctx.globalAlpha = (0.23 / blur) * Math.sin(Math.PI * player.attackTimer / player.attackDuration);
+        ctx.rotate(-player.attackDir * 0.38);
+        ctx.drawImage(this._spiritBuf, -64 - blur * 4 * player.attackDir, -64, 128, 128);
+      }
+      ctx.restore();
+    }
     ctx.drawImage(this._spiritBuf, bufCx - 64, bufCy - 64, 128, 128);
 
-    // --- 4. Combat Smears, Crescent Slashes, 360° Vortex & Heavy Shockwaves ---
-    if (sp.slashes.length > 0 || sp.heavyWaves.length > 0) {
-      this._drawSpiritSlashes(ctx, player, sp.slashes, sp.heavyWaves);
-    }
+    if (player.chargeSource && player.chargeTime >= 0.09) drawCharge(ctx, player);
+    if (player.attackActive) drawWindCut(ctx, player);
     if (sp.impact) {
       var hit = sp.impact;
-      var progress = hit.age / 0.14;
+      var fade = hit.age / 0.14;
       ctx.save();
       ctx.translate(hit.x, hit.y);
-      ctx.rotate(-0.55 + progress * 0.25);
-      ctx.globalAlpha = 1 - progress * progress;
-      for (var ray = 0; ray < 6; ray++) {
-        var reach = hit.size * (ray % 3 ? 0.62 : 1.2);
-        ctx.fillStyle = ray % 3 ? '#ffcf7a' : '#f4ffff';
-        ctx.beginPath();
-        ctx.moveTo(reach * progress, 0);
-        ctx.lineTo(reach * (progress + 0.18), -1.8 * (1 - progress));
-        ctx.lineTo(reach * (0.84 + progress * 0.4), 0);
-        ctx.lineTo(reach * (progress + 0.18), 1.8 * (1 - progress));
-        ctx.fill();
-        ctx.rotate(Math.PI / 3);
+      ctx.rotate(-0.65);
+      ctx.globalAlpha = (1 - fade) * (1 - fade);
+      for (var ray = 0; ray < 8; ray++) {
+        var reach = hit.size * (ray % 4 === 0 ? 1.7 : ray % 2 ? 0.46 : 1.05);
+        windShard(ctx, reach * fade, 0, reach, -2, 3 * (1 - fade));
+        ctx.rotate(Math.PI / 4);
       }
       ctx.restore();
     }
   };
 
-  // Render sharp neon-cyan + pure-white crescent energy slashes, 360° whirlwind vortex & heavy shockwaves
-  Renderer.prototype._drawSpiritSlashes = function (ctx, player, slashes, heavyWaves) {
-    var baseCx = player.x + player.w * 0.5;
-    var baseCy = player.y + player.h;
+  function windShard(ctx, x, y, length, slope, width) {
+    var style = window.Game.Config.attackStyle;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + length * 0.28, y + slope * 0.28 - width);
+    ctx.lineTo(x + length, y + slope);
+    ctx.lineTo(x + length * 0.32, y + slope * 0.32 + width * 0.5);
+    ctx.closePath();
+    ctx.fillStyle = style.core;
+    ctx.fill();
+  }
 
-    function fillCrescent(r, thick, a0, a1, fillStyle) {
-      var steps = 18;
-      var k, u, ang, prof;
+  // Reuse both sides of the stroke. Each sample follows a slightly older blade angle.
+  var strokePoints = new Float32Array(21 * 4);
+  function sweepAngle(p, time) {
+    var k = p.attackKind;
+    if (k === 'spin') return time * 24;
+    var u = Math.min(1, time / (p.attackDuration * 0.62));
+    var angle = -1.13 + 2.32 * u * (2 - u);
+    if (k === 'uppercut') return -Math.PI / 2 - angle;
+    if (k === 'pogo') return Math.PI / 2 + angle;
+    return k === 'combo2' ? -angle : angle;
+  }
+
+  function sweepLayer(ctx, p, age, offset, radius, width, trail, layer) {
+    if (age <= 0) return;
+    var style = window.Game.Config.attackStyle;
+    var count = layer ? 12 : 20;
+    var span = Math.min(age, trail);
+    var strength = Math.min(1, age / 0.043);
+    for (var i = 0; i <= count; i++) {
+      var u = i / count;
+      var a = sweepAngle(p, age - span * (1 - u)) + offset;
+      var r = radius * (0.74 + 0.26 * strength - 0.32 * (1 - u) * (1 - u)) +
+        (layer ? 4 * Math.sin(6 * u + age * 25 + layer) : 0);
+      var half = width * strength * u * Math.sqrt(1 - u) * 2.35;
+      var x = Math.cos(a), y = Math.sin(a);
+      var j = i * 4;
+      strokePoints[j] = x * (r + half * 0.35);
+      strokePoints[j + 1] = y * (r + half * 0.35);
+      strokePoints[j + 2] = x * (r - half);
+      strokePoints[j + 3] = y * (r - half);
+    }
+    ctx.beginPath();
+    ctx.moveTo(strokePoints[0], strokePoints[1]);
+    for (i = 4; i <= count * 4; i += 4) ctx.lineTo(strokePoints[i], strokePoints[i + 1]);
+    for (i = count * 4; i >= 0; i -= 4) ctx.lineTo(strokePoints[i + 2], strokePoints[i + 3]);
+    ctx.closePath();
+    if (!layer) {
+      ctx.strokeStyle = style.outline;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+    ctx.fillStyle = layer ? style.edge : style.core;
+    ctx.fill();
+  }
+
+  // Draw in world space so the thorn tips can extend beyond the sprite buffer.
+  var coilPoints = new Float32Array(66);
+  function drawThornTail(ctx, sp, p) {
+    var style = window.Game.Config.attackStyle;
+    var power = sp.coil;
+    var dir = p.attackActive ? p.attackDir : p.facing;
+    var root = sp.tail[0];
+    var cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    var turn = sp.wheelTurn || 0;
+    var radius = 39 + 9 * power + (turn ? 2 * Math.sin(turn) : 0);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (var i = 0; i <= 32; i++) {
+      var u = i / 32;
+      var idx = u * (sp.tail.length - 1);
+      var lo = Math.min(sp.tail.length - 2, Math.floor(idx));
+      var v = idx - lo;
+      var a = sp.tail[lo], b = sp.tail[lo + 1];
+      var angle = Math.PI + turn - u * (2.9 + 2.7 * power);
+      var f = Math.min(1, u * 4);
+      f = f * (2 - f);
+      var x = lerp(lerp(a.x, b.x, v), lerp(root.x, cx + dir * radius * Math.cos(angle), f), power);
+      var y = lerp(lerp(a.y, b.y, v), lerp(root.y, cy + radius * Math.sin(angle), f), power);
+      coilPoints[i * 2] = x;
+      coilPoints[i * 2 + 1] = y;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineWidth = 5 + 5 * power;
+    ctx.strokeStyle = style.outline;
+    ctx.stroke();
+    ctx.lineWidth -= 2;
+    ctx.strokeStyle = style.edge;
+    ctx.stroke();
+    ctx.lineWidth *= 0.48;
+    ctx.strokeStyle = style.core;
+    ctx.stroke();
+    ctx.lineJoin = 'bevel';
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = style.outline;
+    for (var k = 8; k <= 31; k += 2) {
+      var size = clamp((power - (k - 8) * 0.026) * 2.45, 0, 1);
+      if (!size) continue;
+      var j = 2 * k;
+      var theta = Math.PI + turn - k / 32 * (2.9 + 2.7 * power);
+      var tip = theta - 0.14 * size;
+      var length = size * (k % 4 ? 13 : 9);
       ctx.beginPath();
-      for (k = 0; k <= steps; k++) {
-        u = k / steps;
-        ang = a0 + (a1 - a0) * u;
-        prof = Math.pow(Math.sin(u * Math.PI), 0.65);
-        var ro = r + thick * 0.36 * prof;
-        var ox = Math.cos(ang) * ro;
-        var oy = Math.sin(ang) * ro;
-        if (k === 0) ctx.moveTo(ox, oy);
-        else ctx.lineTo(ox, oy);
-      }
-      for (k = steps; k >= 0; k--) {
-        u = k / steps;
-        ang = a0 + (a1 - a0) * u;
-        prof = Math.pow(Math.sin(u * Math.PI), 0.65);
-        var ri = Math.max(2, r - thick * 0.64 * prof);
-        ctx.lineTo(Math.cos(ang) * ri, Math.sin(ang) * ri);
-      }
-      ctx.closePath();
-      ctx.fillStyle = fillStyle;
+      ctx.moveTo(coilPoints[j - 2], coilPoints[j - 1]);
+      ctx.lineTo(coilPoints[j] + dir * Math.cos(tip) * length + dir * Math.sin(theta) * 6 * size,
+        coilPoints[j + 1] + Math.sin(tip) * length - Math.cos(theta) * 6 * size);
+      ctx.lineTo(coilPoints[j + 2], coilPoints[j + 3]);
+      ctx.fillStyle = k % 4 ? style.core : '#a8f7f1';
+      ctx.stroke();
       ctx.fill();
     }
+    ctx.restore();
+  }
 
+  function drawCharge(ctx, p) {
+    var heavy = p.chargeSource === 'heavy';
+    var time = p.chargeTime;
+    var power = p.chargeProgress();
+    var style = window.Game.Config.attackStyle;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-
-    for (var i = 0; i < slashes.length; i++) {
-      var sl = slashes[i];
-      var t = clamp(sl.life / sl.dur, 0, 1);
-      var sweepOut = 1 - Math.pow(1 - Math.min(1, t / 0.34), 3);
-      var tailChase = Math.pow(Math.max(0, (t - 0.14) / 0.86), 1.45);
-      var alpha = t < 0.12 ? 1 : Math.pow((1 - t) / 0.88, 1.5);
-      if (alpha <= 0.01) continue;
-
-      if (sl.kind === 'spin') {
-        // Multi-ring swirling 360° whirlwind vortex!
-        var rotSpin = sl.dir * t * Math.PI * 4.5;
-        ctx.save();
-        ctx.translate(baseCx, baseCy - 18);
-        ctx.rotate(rotSpin);
-        var sr = sl.radius * (0.85 + 0.25 * sweepOut);
-        var st = sl.thick * (1 - t * 0.35);
-        for (var arm = 0; arm < 2; arm++) {
-          var offA = arm * Math.PI;
-          fillCrescent(sr, st * 1.9, offA - 1.35, offA + 1.05, 'rgba(42, 240, 236, ' + (alpha * 0.32).toFixed(3) + ')');
-          fillCrescent(sr, st * 0.95, offA - 1.25, offA + 1.0, 'rgba(120, 255, 252, ' + (alpha * 0.78).toFixed(3) + ')');
-          fillCrescent(sr + 2, st * 0.38, offA - 1.15, offA + 0.92, 'rgba(255, 255, 255, ' + (alpha * 0.94).toFixed(3) + ')');
-        }
-        ctx.strokeStyle = 'rgba(145, 255, 250, ' + (alpha * 0.55).toFixed(3) + ')';
-        ctx.lineWidth = 2.0 * (1 - t * 0.4);
-        ctx.beginPath();
-        ctx.arc(0, 0, sr * 0.72, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        continue;
-      }
-
-      if (sl.kind === 'dashStrike') {
-        // Sharp horizontal piercing spirit lance smear!
-        ctx.save();
-        ctx.translate(baseCx + sl.ox, baseCy + sl.oy);
-        ctx.scale(sl.dir, 1);
-        var len = 76 * (0.7 + 0.5 * sweepOut);
-        var hw = sl.thick * (1 - t * 0.55);
-        ctx.beginPath();
-        ctx.moveTo(-24, 0);
-        ctx.quadraticCurveTo(len * 0.35, -hw, len, 0);
-        ctx.quadraticCurveTo(len * 0.35, hw, -24, 0);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(64, 248, 244, ' + (alpha * 0.52).toFixed(3) + ')';
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(-10, 0);
-        ctx.quadraticCurveTo(len * 0.42, -hw * 0.45, len + 10, 0);
-        ctx.quadraticCurveTo(len * 0.42, hw * 0.45, -10, 0);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(255, 255, 255, ' + (alpha * 0.94).toFixed(3) + ')';
-        ctx.fill();
-        ctx.restore();
-        continue;
-      }
-
-      var fullA0, fullA1, tilt, scaleY;
-      if (sl.kind === 'combo1') {
-        fullA0 = -1.16; fullA1 = 1.04; tilt = -0.06; scaleY = 0.68;
-      } else if (sl.kind === 'combo2') {
-        fullA0 = 0.95; fullA1 = -1.78; tilt = -0.22; scaleY = 0.88;
-      } else if (sl.kind === 'combo3') {
-        fullA0 = -2.2; fullA1 = 1.95; tilt = 0.04; scaleY = 0.82;
-      } else if (sl.kind === 'uppercut') {
-        fullA0 = 0.72; fullA1 = -1.92; tilt = -0.18; scaleY = 0.98;
-      } else if (sl.kind === 'pogo') {
-        fullA0 = 2.65; fullA1 = 0.48; tilt = 0.0; scaleY = 0.88;
-      } else if (sl.kind === 'heavy') {
-        fullA0 = -1.42; fullA1 = 1.42; tilt = 0.0; scaleY = 0.92;
-      } else {
-        // mid-air slash
-        fullA0 = -2.1; fullA1 = 1.75; tilt = 0.14; scaleY = 0.90;
-      }
-
-      var aMin = Math.min(fullA0, fullA1);
-      var aMax = Math.max(fullA0, fullA1);
-      var rev = fullA1 < fullA0;
-      var curA0 = rev ? lerp(fullA0, fullA1 + 0.18, tailChase) : lerp(fullA0, fullA1 - 0.18, tailChase);
-      var curA1 = rev ? lerp(fullA0 - 0.25, fullA1, sweepOut) : lerp(fullA0 + 0.25, fullA1, sweepOut);
-      if (curA0 > curA1) { var tmpA = curA0; curA0 = curA1; curA1 = tmpA; }
-      curA0 = clamp(curA0, aMin - 0.1, aMax);
-      curA1 = clamp(curA1, aMin, aMax + 0.1);
-
-      var expand = 0.82 + 0.28 * sweepOut;
-
+    ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+    ctx.scale(p.facing, 1);
+    ctx.strokeStyle = style.edge;
+    ctx.lineWidth = p.chargeReady ? 1.7 : 1;
+    for (var i = 0; i < 5; i++) {
+      var u = (time * 3 + i / 5) % 1;
       ctx.save();
-      ctx.translate(baseCx + sl.ox, baseCy + sl.oy);
-      ctx.scale(sl.dir, 1);
-      ctx.rotate(tilt);
-      ctx.scale(1, scaleY);
-
-      var r = sl.radius * expand;
-      var th = sl.thick * (1 - t * 0.34);
-
-      ctx.globalAlpha = alpha * 0.26;
-      fillCrescent(r, th * 1.85, curA0, curA1, '#36C9D4');
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = alpha * 0.92;
-      fillCrescent(r, th * 0.82, curA0, curA1, '#36C9D4');
-      fillCrescent(r + th * 0.22, th * 0.32, curA0, curA1, '#f7ffff');
-      var lead = rev ? curA0 : curA1;
-      fillCrescent(r + th * 0.28, 2.4, lead - 0.13, lead + 0.13, '#ffda92');
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1;
-
-      if (sl.kind === 'combo3' || sl.kind === 'heavy') {
-        var r2 = r * 0.72;
-        var th2 = th * 0.62;
-        fillCrescent(r2, th2 * 1.65, curA0 + 0.12, curA1 - 0.12, 'rgba(72, 246, 255, ' + (alpha * 0.48).toFixed(3) + ')');
-        fillCrescent(r2 + th2 * 0.12, th2 * 0.38, curA0 + 0.12, curA1 - 0.12, 'rgba(245, 255, 255, ' + (alpha * 0.85).toFixed(3) + ')');
+      ctx.globalAlpha = Math.sin(Math.PI * u) * power * 0.85;
+      if (heavy) {
+        ctx.translate(-66 + u * 54, 32 - u * 21 + (i - 2) * 5);
+        ctx.rotate(-0.65);
+      } else {
+        ctx.scale(1, 0.52);
+        ctx.rotate(time * 9 + i * 1.257);
+        ctx.translate(34, 0);
+        ctx.rotate(1.57);
       }
+      ctx.beginPath();
+      ctx.moveTo(-16, 4);
+      ctx.quadraticCurveTo(0, -3, 11, 0);
+      ctx.stroke();
+      windShard(ctx, 6, 0, 11, 1, 1.25);
       ctx.restore();
     }
-
-    // Advancing Heavy Spirit Blast Shockwaves
-    if (heavyWaves && heavyWaves.length > 0) {
-      for (var hwi = 0; hwi < heavyWaves.length; hwi++) {
-        var hw = heavyWaves[hwi];
-        var ht = clamp(hw.life / hw.dur, 0, 1);
-        var hAlpha = Math.pow(1 - ht, 1.35);
-        var hRad = lerp(hw.r0, hw.r1, 1 - Math.pow(1 - ht, 2.4));
-
-        ctx.save();
-        ctx.translate(hw.x, hw.y);
-        ctx.scale(hw.dir, 1);
-        fillCrescent(hRad * 0.78, 24 * (1 - ht * 0.45), -1.18, 1.18, 'rgba(62, 248, 244, ' + (hAlpha * 0.42).toFixed(3) + ')');
-        fillCrescent(hRad * 0.84, 10 * (1 - ht * 0.45), -1.05, 1.05, 'rgba(248, 255, 255, ' + (hAlpha * 0.90).toFixed(3) + ')');
-        ctx.restore();
+    if (p.chargeReady) {
+      ctx.translate(heavy ? -16 : 0, heavy ? 11 : -26);
+      var flash = 1 + 2 * Math.max(0, 1 - (time - (heavy ? 0.4 : 0.42)) / 0.13);
+      ctx.scale(flash, flash);
+      for (var j = 0; j < 4; j++) {
+        ctx.rotate(Math.PI / 2);
+        windShard(ctx, -2, 0, 10, 0, 2);
       }
     }
-
     ctx.restore();
-  };
+  }
+
+  // A strip along the cube diagonal. Each edge has its own depth and perspective.
+  function drawDiagonal(ctx, p, age, duration) {
+    var style = window.Game.Config.attackStyle;
+    var fade = Math.max(0, 1 - Math.pow(age / duration, 3));
+    ctx.lineJoin = 'bevel';
+    for (var layer = 3; layer >= 0; layer--) {
+      var clock = age - layer * 0.014;
+      if (clock <= 0) continue;
+      var front = p.heavyTravel(clock);
+      var back = p.heavyTravel(clock - 0.135);
+      var taper = Math.min(1, (front - back) * 1.65);
+      var offset = layer === 3 ? -36 : layer === 2 ? 27 : layer === 1 ? -23 : 0;
+      ctx.beginPath();
+      for (var side = 1; side >= -1; side -= 2) {
+        for (var i = 0; i <= 20; i++) {
+          var u = side === 1 ? i / 20 : 1 - i / 20;
+          var t = back + (front - back) * u;
+          var bend = Math.sin(Math.PI * u);
+          var width = (layer ? 3 : 11) * bend * (1.35 - 0.85 * u) * fade * taper;
+          var lateral = offset * 0.86 + 13 * bend * taper + width * side;
+          var depth = layer * 6 + 19 * bend * taper - side * width * 0.65;
+          var scale = p.heavyScale(t, depth);
+          var x = (-18 + 168 * t + lateral) * scale;
+          var y = (19 - 132 * t + lateral) * scale;
+          if (side === 1 && !i) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+      }
+      ctx.closePath();
+      ctx.globalAlpha = fade * (layer ? 0.78 : 1);
+      if (!layer) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = style.outline;
+        ctx.stroke();
+      }
+      ctx.fillStyle = layer ? style.edge : style.core;
+      ctx.fill();
+    }
+    ctx.rotate(-Math.atan2(132, 168));
+    for (var n = 0; n < 20; n++) {
+      var life = (age - n * 0.008) / 0.15;
+      if (life <= 0 || life >= 1) continue;
+      var travel = p.heavyTravel(n * 0.008);
+      var size = p.heavyScale(travel, n % 4 * 12);
+      ctx.globalAlpha = Math.sin(life * Math.PI) * fade;
+      windShard(ctx, (travel * 214 - 26 + life * 58) * size, (n * 23 % 79 - 36) * size,
+        (12 + n % 4 * 6) * size, 1, 1.5 * size);
+    }
+  }
+
+  function drawWindCut(ctx, p) {
+    var k = p.attackKind;
+    var age = p.attackTimer - p.attackStartup;
+    var duration = p.attackDuration - p.attackStartup;
+    var style = window.Game.Config.attackStyle;
+    var heavy = k === 'heavy', spin = k === 'spin';
+    ctx.save();
+    ctx.translate(p.x + p.w * 0.5, p.y + p.h * 0.5);
+    ctx.scale(p.attackDir, 1);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineJoin = 'bevel';
+    if (age < 0) {
+      if (heavy) {
+        var pull = p.attackTimer / p.attackStartup;
+        ctx.rotate(0.63);
+        ctx.globalAlpha = pull;
+        windShard(ctx, 70 - 38 * pull, -7, 32, -6, 1.8);
+        windShard(ctx, 82 - 46 * pull, 3, 45, 3, 1);
+      }
+      ctx.restore();
+      return;
+    }
+    var u = age / duration;
+    var fade = 1 - Math.pow(u, 3);
+    if (heavy) {
+      drawDiagonal(ctx, p, age, duration);
+      ctx.restore();
+      return;
+    }
+    if (k === 'dashStrike') {
+      var tip = 126 * Math.min(1, age / 0.045);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = style.edge;
+      ctx.strokeStyle = style.outline;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-36 + 95 * u, -12 * fade); ctx.lineTo(tip, 0);
+      ctx.lineTo(-26 + 95 * u, 9 * fade); ctx.lineTo(tip * 0.55, 0);
+      ctx.closePath(); ctx.stroke(); ctx.fill();
+      windShard(ctx, tip - 145 * fade, 0, 145 * fade, 0, 5);
+      windShard(ctx, -65 + 98 * u, 16, 152 * fade, -9, 1.2);
+      windShard(ctx, -50 + 80 * u, -22, 165 * fade, 16, 1.5);
+      ctx.restore();
+      return;
+    }
+
+    var flat = k === 'combo1' || k === 'combo2' || k === 'combo3' || k === 'air';
+    if (flat) {
+      ctx.rotate(k === 'combo2' ? -0.18 : 0.12);
+      ctx.scale(1.12, 0.39);
+      ctx.globalAlpha = fade;
+      for (var streak = 0; streak < 6; streak++) {
+        var run = clamp((u - streak * 0.046) * 1.8, 0, 1);
+        windShard(ctx, run * 55, (streak * 19 % 47) - 21, (1 - run) * 46 + 13, -4, 2 * fade);
+      }
+    }
+    var reach = spin ? 63 : k === 'combo3' ? 76 : 61;
+    var width = spin ? 3.2 : 15;
+    var trail = spin ? 0.056 : duration * 0.62;
+    for (var arm = 0; arm < (spin ? 3 : 1); arm++) {
+      var clock = age - arm * 0.024;
+      var offset = arm * 2.094;
+      var radius = reach + (spin ? Math.sin(clock * 29 + arm) * 5 : 0);
+      for (var layer = 2; layer >= 1; layer--) {
+        ctx.globalAlpha = fade * (0.92 - layer * 0.14);
+        sweepLayer(ctx, p, clock - 0.014 * layer, offset, radius * (layer === 2 ? 1.07 : 1 - layer * 0.12),
+          width * (layer === 1 ? 0.36 : 0.13) * fade, trail, layer);
+      }
+      ctx.globalAlpha = fade;
+      sweepLayer(ctx, p, clock, offset, radius, width * fade, trail, 0);
+    }
+
+    // Fixed budget, analytic trajectories. No per-particle allocation or persistent emitters.
+    ctx.fillStyle = style.edge;
+    ctx.beginPath();
+    var total = spin ? 24 : 10;
+    for (var i = 0; i < total; i++) {
+      var birth = i / total * duration * 0.69;
+      var life = (age - birth) / (duration * 0.39);
+      if (life <= 0 || life >= 1) continue;
+      var angle = sweepAngle(p, birth) + (spin ? i % 3 * 2.094 : 0);
+      var drift = life * (k === 'combo2' || k === 'uppercut' ? -1 : 1);
+      var dist = reach * (0.7 + (i % 5) * 0.053 + life * 0.32);
+      var x = Math.cos(angle + drift) * dist, y = Math.sin(angle + drift) * dist;
+      var len = (1 - life) * (i % 3 ? 0.09 : 0.31);
+      var tx = Math.cos(angle + drift - len * Math.sign(drift)) * (dist - 4);
+      var ty = Math.sin(angle + drift - len * Math.sign(drift)) * (dist - 4);
+      ctx.moveTo(x, y);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(tx + 2 * Math.cos(angle + drift), ty + 2 * Math.sin(angle + drift));
+    }
+    ctx.globalAlpha = fade;
+    ctx.fill();
+    ctx.restore();
+  }
 
   Renderer.prototype._updateVisualState = function (state, dt) {
     var player = state.player;
@@ -4544,6 +4411,26 @@
       var bob = Math.sin(time * 2.8 + po.phase) * 4.5;
       var x = po.x;
       var y = po.y + bob;
+      if (po.pulse > 0) {
+        var age = 1 - po.pulse;
+        var spread = 1 - Math.pow(po.pulse, 3);
+        ctx.save();
+        ctx.translate(po.x, po.y);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = po.pulse * po.pulse;
+        ctx.strokeStyle = '#67ffda';
+        ctx.lineWidth = 4 * po.pulse;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8 + spread * 57, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.rotate(age * 0.38);
+        for (var ray = 0; ray < 12; ray++) {
+          var reach = ray % 3 === 0 ? 74 : ray % 2 ? 46 : 32;
+          windShard(ctx, 3 + reach * spread * 0.64, 0, reach * po.pulse, 0, 5 * po.pulse);
+          ctx.rotate(Math.PI / 6);
+        }
+        ctx.restore();
+      }
       var ready = po.state === 'ready';
       var pulse = 0.5 + 0.5 * Math.sin(time * 4.2 + po.phase);
 
@@ -5230,7 +5117,16 @@
       ctx.globalAlpha = Math.max(0, dtPct);
       ctx.fillStyle = d.color;
       ctx.beginPath();
-      ctx.arc(d.x, d.y, d.size * 0.6, 0, Math.PI * 2);
+      if (d.streak) {
+        ctx.translate(d.x, d.y);
+        ctx.rotate(Math.atan2(d.vy, d.vx));
+        ctx.moveTo(3, 0);
+        ctx.lineTo(0, -d.size);
+        ctx.lineTo(-Math.hypot(d.vx, d.vy) * 0.058, 0);
+        ctx.lineTo(0, d.size * 0.5);
+      } else {
+        ctx.arc(d.x, d.y, d.size * 0.6, 0, Math.PI * 2);
+      }
       ctx.fill();
       ctx.restore();
     }
@@ -5588,7 +5484,7 @@
     boss: { x: 1117, y: 98, w: 432, h: 480, pivot: 261, width: 96 }
   };
 
-  function drawGeode(ctx, atlas, enemy, frame) {
+  function drawGeode(ctx, atlas, enemy, frame, flash) {
     var scale = frame.width / frame.w;
     if (enemy.kind === 'walker') {
       ctx.translate(0, enemy.radius);
@@ -5601,7 +5497,7 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.shadowBlur = enemy.warning ? 15 : 5;
     ctx.shadowColor = enemy.warning ? '#ff973f' : '#80dfff88';
-    if (enemy.flash) ctx.filter = 'brightness(2.8)';
+    if (flash) ctx.filter = 'brightness(0) invert(1)';
     else if (enemy.warning) ctx.filter = 'brightness(' + (1.65 - enemy.warning) + ')';
     ctx.drawImage(atlas, frame.x, frame.y, frame.w, frame.h,
       -frame.width / 2, -frame.pivot * scale, frame.width, frame.h * scale);
@@ -5623,10 +5519,16 @@
       ctx.fillRect(-4, -4, 8, 8);
       ctx.restore();
     });
+    var now = performance.now();
     level.enemies.forEach(function (enemy) {
-      if (!enemy.hp) return;
+      // Real time keeps the flash short even while simulation is in hitstop.
+      var age = enemy.struckAt === undefined ? Infinity : now - enemy.struckAt;
+      var flash = age < 33;
+      if (!enemy.hp && !flash) return;
+      var kick = Math.max(0, 1 - age / 120);
+      kick *= kick * (enemy.kind === 'boss' ? 6 : 10);
       ctx.save();
-      ctx.translate(enemy.x, enemy.y);
+      ctx.translate(enemy.x + (enemy.kickX || 0) * kick, enemy.y + (enemy.kickY || 0) * kick);
       var r = enemy.radius;
       if (enemy.kind === 'boss') {
         ctx.strokeStyle = '#ffd08c';
@@ -5654,11 +5556,11 @@
         ctx.restore();
       }
       if (atlas.complete && atlas.naturalWidth && geodeFrames[enemy.kind]) {
-        drawGeode(ctx, atlas, enemy, geodeFrames[enemy.kind]);
+        drawGeode(ctx, atlas, enemy, geodeFrames[enemy.kind], flash);
         ctx.restore();
         return;
       }
-      ctx.fillStyle = enemy.flash ? '#fff0dd' : '#281832';
+      ctx.fillStyle = flash ? '#ffffff' : '#281832';
       ctx.strokeStyle = enemy.warning ? '#fff8ab' : '#ff806c';
       ctx.lineWidth = 2;
       for (var side = -1; side <= 1; side += 2) {
@@ -5697,16 +5599,12 @@
   };
 
   Renderer.prototype._drawSpiritLight = function (ctx, player) {
-    var hit = player.activeAttack;
+    if (player.attackActive) return;
     var center = player.getCenter();
-    var x = hit ? hit.cx : center.x;
-    var y = hit ? hit.cy : center.y;
-    var radius = hit ? hit.radius * 2.5 : 92 + player.heavyChargeTime * 60;
-    radius = Math.min(220, radius);
-    var tint = player.chargingHeavy || (hit && hit.type === 'heavy') ? '255,174,81' : '57,238,222';
+    var x = center.x, y = center.y, radius = 92;
     var light = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    light.addColorStop(0, 'rgba(' + tint + (hit ? ',0.46)' : ',0.21)'));
-    light.addColorStop(1, 'rgba(' + tint + ',0)');
+    light.addColorStop(0, 'rgba(57,238,222,0.21)');
+    light.addColorStop(1, 'rgba(57,238,222,0)');
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = light;

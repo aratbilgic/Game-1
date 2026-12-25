@@ -68,9 +68,11 @@
     this.shakeOffsetY = 0;
   };
 
-  Camera.prototype.shake = function (intensity, duration) {
+  Camera.prototype.shake = function (intensity, duration, dx, dy) {
     // Only replace if stronger or current shake is nearly finished
     if (intensity >= this.shakeIntensity || this.shakeTimer < 0.03) {
+      this.shakeX = dx || 0;
+      this.shakeY = dy || 0;
       this.shakeIntensity = intensity;
       this.shakeDuration = duration;
       this.shakeTimer = duration;
@@ -194,8 +196,14 @@
       } else {
         var progress = this.shakeTimer / this.shakeDuration;
         var mag = this.shakeIntensity * progress * progress;
-        this.shakeOffsetX = (Math.random() * 2 - 1) * mag;
-        this.shakeOffsetY = (Math.random() * 2 - 1) * mag;
+        if (this.shakeX || this.shakeY) {
+          var kick = Math.cos((1 - progress) * Math.PI * 3) * mag;
+          this.shakeOffsetX = kick * this.shakeX;
+          this.shakeOffsetY = kick * this.shakeY;
+        } else {
+          this.shakeOffsetX = (Math.random() * 2 - 1) * mag;
+          this.shakeOffsetY = (Math.random() * 2 - 1) * mag;
+        }
       }
     }
   };

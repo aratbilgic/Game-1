@@ -44,12 +44,12 @@ Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır
 | Zıplama | `Space`, `W` veya yukarı ok; erken bırakma yüksekliği kısaltır. Havada ikinci zıplama vardır. Coyote time ve jump buffer `120 ms`. |
 | Duvar | Duvara tutunma/kayma ve zıplamayla karşı yöne sekme; sekme sonrası hava kontrolü kademeli geri gelir. |
 | Dash | `Shift`; kısa yatay atılım. Yere basma ve uygun hava etkileşimleri dash hakkını yeniler. |
-| Hafif saldırı | `J`, `X` veya sol tık; yerde üçlü kombo, havada kesik. Koşu ve dash durumları uppercut/dash-strike saldırılarını seçebilir. |
-| Pogo | Havada sol tık veya aşağı + klavye saldırısı. Başarılı sekme dash ve çift zıplamayı yeniler. |
+| Hafif saldırı | Sol tık, `J` veya `X` yerde üçlü kombo, havada kesik, dash sırasında atılma kesiği yapar. Yukarı + `J/X` yukarı keser. |
+| Pogo | Havada yeşil çekirdeğe sol tıkla vurunca otomatik sekme, takla ve turkuaz patlama tetiklenir. Aşağı + saldırı da pogo yapar. Sekme dash ve çift zıplamayı yeniler. |
 | Hızlı düşüş | Düşerken `S` veya aşağı ok. |
 | Mola | `Esc` veya duraklatma düğmesi. Ses, en iyi koşunun izi ve dinamik efektler menüden yönetilir. |
-| Dönen saldırı | Hafif saldırıyı basılı tutup şarj ederek bırakma (`spin`). |
-| Ağır saldırı | `K` veya sağ tık basılı tutup bırakma (`heavy`); ağır mühürleri kırmak için kullanılır. |
+| Dönen saldırı | Sol tık veya `J/X` ile hafif saldırı başlar. 0,42 sn basılı tutunca kuyruk uzayıp dikenlenir. Bırakınca üç vuruşlu Kasırga (`spin`) başlar. |
+| Ağır saldırı | Sağ tık veya `K` tuşunu 0,40 sn basılı tutup bırak. Erken bırakmak şarjı iptal eder. Ağır kesik (`heavy`) ve Kasırga mühürleri kırar. |
 | Bash | Uygun küre yakınında `E` veya sol tık basılı tutma; fare/WASD/oklarla nişan, bırakınca fırlatma. Sol tık, uygun Bash hedefi yokken saldırı işlevi görür. |
 | Yeniden başlatma | `R` tüm parkuru sıfırlar; bitiş ekranındaki düğme de yeni koşu başlatır. |
 | Ses / başlatma | `M` veya ses düğmesi; başlık ekranında `Enter`, `Space` veya BAŞLA. |
@@ -61,7 +61,7 @@ Parkurda iki Bash küresi, yukarı hava akımı, dikenler, zıplatıcı spor, ç
 ## Ruh karakteri ve vuruş tepkileri
 
 - `src/renderer.js` uzun kulaklı, koyu gözlü ruhu mavi-beyaz ışımayla çizer. Baş ve kulaklar birlikte eğilir. Kulak ve kuyruk hareketi kare süresine göre hesaplanır.
-- Turkuaz kesik yayı aktif vuruşla başlar. `src/player.js` ve `src/main.js` isabette altın kıvılcım, görsel geri tepme ve ayrı bir darbe sesi tetikler. Fizik ve hitbox değerleri korunur.
+- `attackStyles.wind` beyaz-gümüş kesikleri ve ses parametrelerini tanımlar. Ağır kesiğin perspektif çizimi ve isabet alanı yaklaşık 38° ileri-yukarı ilerler. İsabette 36–49 ms duraklama, yönlü sarsıntı ve keskin kıvılcımlar kullanılır.
 - `src/audio.js` hareket ve saldırı efektlerini Web Audio ile sentezler. Efekt başına bekleme süresi ve kompresör kullanılır. Sekiz eşzamanlı efektin son iki yuvası isabetlere ayrılır.
 
 ## Müzik
