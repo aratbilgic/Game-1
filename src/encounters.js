@@ -4,12 +4,36 @@
   Level.prototype.resetEncounters = function () {
     this.enemies = this.enemyDefs.map(function (def) {
       return {
-        kind: def.kind, x: def.x, y: def.y, home: def, radius: def.kind === 'boss' ? 32 : 16,
-        hp: def.hp, phase: 0, flash: 0, lastHit: -1, cooldown: 1.4, warning: 0, aim: 1
+        kind: def.kind, x: def.x, y: def.y, home: def,
+        radius: def.kind === 'boss' ? 32 : def.kind === 'emberDummy' ? 22 : 16,
+        hp: def.hp, maxHp: def.hp, phase: 0, flash: 0, lastHit: -1, cooldown: 1.4,
+        warning: 0, aim: 1, respawnTimer: 0
       };
     });
     this.boss = this.enemies.find(function (enemy) { return enemy.kind === 'boss'; });
     this.shots = [];
+    this.playerShots = [];
+  };
+
+  Level.prototype.spawnFireball = function (x, y, dx, dy) {
+    var len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    this.playerShots.push({
+      kind: 'katon',
+      x: x,
+      y: y,
+      vx: dx * 560,
+      vy: dy * 560,
+      radius: 26,
+      damage: 4,
+      life: 0,
+      maxLife: 1.05,
+      angle: Math.atan2(dy, dx),
+      spin: 0,
+      emberTimer: 0,
+      hitEnemies: Object.create(null)
+    });
   };
 
   Level.prototype.updateEncounters = function (dt, player, camera, particles, callbacks) {
@@ -27,14 +51,25 @@
     }
     for (var i = 0; i < this.enemies.length; i++) {
       var enemy = this.enemies[i];
-      if (!enemy.hp) continue;
+      if (!enemy.hp) {
+        if (enemy.kind === 'emberDummy') {
+          enemy.respawnTimer += dt;
+          if (enemy.respawnTimer >= 2.8) {
+            enemy.hp = enemy.maxHp;
+            enemy.respawnTimer = 0;
+            enemy.flash = 0.25;
+            if (particles) particles.spawnRing(enemy.x, enemy.y, 8, 44, 0.3, '#ff8a2b', 2.4);
+          }
+        }
+        continue;
+      }
       if (Math.abs(center.x - enemy.home.x) > 680) {
         enemy.warning = 0;
         continue;
       }
       enemy.phase += dt;
       enemy.flash = Math.max(0, enemy.flash - dt);
-      enemy.x = enemy.home.x + Math.sin(enemy.phase * 1.6) * enemy.home.range;
+      enemy.x = enemy.home.x + Math.sin(enemy.phase * (enemy.kind === 'emberDummy' ? 1.1 : 1.6)) * enemy.home.range;
       if (enemy.kind === 'wing') enemy.y = enemy.home.y + Math.sin(enemy.phase * 3) * 36;
       var dx = center.x - enemy.x;
       var dy = center.y - enemy.y;
@@ -44,11 +79,12 @@
         enemy.lastHit = attack.id;
         enemy.lastPulse = player.attackHitPulse;
         enemy.struckAt = performance.now();
-        enemy.kickY = attack.kind === 'heavy' ? -0.78 : attack.kind === 'uppercut' ? -1 : attack.kind === 'pogo' ? 1 : 0;
-        enemy.kickX = attack.kind === 'heavy' ? 0.7 * attack.dir : enemy.kickY ? 0 : attack.kind === 'spin' ? Math.sign(-dx) || attack.dir : attack.dir;
+        enemy.kickY = attack.kind === 'heavy' ? (attack.aimY ? attack.aimY : -0.78) : attack.kind === 'uppercut' ? -1 : attack.kind === 'pogo' ? 1 : 0;
+        enemy.kickX = attack.kind === 'heavy' ? (attack.aimY ? 0 : 0.7 * attack.dir) : enemy.kickY ? 0 : attack.kind === 'spin' ? Math.sign(-dx) || attack.dir : attack.dir;
         var previousHp = enemy.hp;
         enemy.hp = Math.max(0, enemy.hp - attack.damage);
-        if (enemy.kind === 'boss' && previousHp > 3 && enemy.hp <= 3) {
+        var halfHp = Math.ceil((enemy.maxHp || 12) * 0.5);
+        if (enemy.kind === 'boss' && previousHp > halfHp && enemy.hp <= halfHp) {
           enemy.cooldown = 0;
           enemy.warning = 0;
         }
@@ -60,7 +96,7 @@
           continue;
         }
       }
-      if (enemy.kind !== 'walker' && distance < 380 && (enemy.kind !== 'boss' || center.x > 10480)) {
+      if (enemy.kind !== 'walker' && enemy.kind !== 'emberDummy' && distance < 420 && (enemy.kind !== 'boss' || center.x > 12120)) {
         enemy.cooldown -= dt;
         if (enemy.cooldown <= 0 && !enemy.warning) {
           enemy.warning = 0.65;
@@ -77,7 +113,7 @@
         // Re-entry must start a full warning with a fresh aim.
         enemy.warning = 0;
       }
-      if (distance < enemy.radius + 10 && !enemy.flash && !player.dashTimer) player.hitHazard = true;
+      if (enemy.kind !== 'emberDummy' && distance < enemy.radius + 10 && !enemy.flash && !player.dashTimer) player.hitHazard = true;
     }
     for (var j = this.shots.length - 1; j >= 0; j--) {
       var shot = this.shots[j];
@@ -89,6 +125,91 @@
         this.shots.splice(j, 1);
       } else if (!player.dashTimer && Math.hypot(shot.x - center.x, shot.y - center.y) < 17) {
         player.hitHazard = true;
+      }
+    }
+
+    // Update player Katon fireballs: pierce crystals, scorch enemies (4 dmg), explode on solid walls
+    for (var pIdx = this.playerShots.length - 1; pIdx >= 0; pIdx--) {
+      var fb = this.playerShots[pIdx];
+      fb.x += fb.vx * dt;
+      fb.y += fb.vy * dt;
+      fb.life += dt;
+      fb.spin += dt * 15;
+      fb.emberTimer -= dt;
+      if (particles && fb.emberTimer <= 0) {
+        fb.emberTimer = 0.022;
+        particles.spawnBurst(fb.x - Math.cos(fb.angle) * 14, fb.y - Math.sin(fb.angle) * 14, 2, 35, 115, '#ffd166', 1.4, 2.8, 0.14, 0.28);
+      }
+
+      // 1. Pierce & shatter any crystal (thin, heavy, ash) in path
+      for (var ci = 0; ci < this.crystals.length; ci++) {
+        var cr = this.crystals[ci];
+        if (cr.broken) continue;
+        var nearX = fb.x < cr.x ? cr.x : fb.x > cr.x + cr.w ? cr.x + cr.w : fb.x;
+        var nearY = fb.y < cr.y ? cr.y : fb.y > cr.y + cr.h ? cr.y + cr.h : fb.y;
+        var cdx = fb.x - nearX, cdy = fb.y - nearY;
+        if (cdx * cdx + cdy * cdy <= fb.radius * fb.radius) {
+          cr.broken = true;
+          cr.solid = false;
+          this.crystalsBroken++;
+          var ccx = cr.x + cr.w * 0.5, ccy = cr.y + cr.h * 0.5;
+          if (particles) {
+            particles.spawnRing(ccx, ccy, 10, 68, 0.28, '#ff8a2b', 2.8);
+            particles.spawnBurst(ccx, ccy, 14, 110, 290, '#ffd166', 1.8, 3.8, 0.18, 0.4);
+          }
+          if (camera) camera.shake(3.8, 0.09);
+          if (callbacks && callbacks.onCrystalBreak) callbacks.onCrystalBreak(cr.kind !== 'thin');
+        }
+      }
+
+      // 2. Incinerate enemy projectiles in path
+      for (var sj = this.shots.length - 1; sj >= 0; sj--) {
+        var es = this.shots[sj];
+        if (Math.hypot(fb.x - es.x, fb.y - es.y) <= fb.radius + 8) {
+          this.shots.splice(sj, 1);
+        }
+      }
+
+      // 3. Scorch enemies along path (4 damage once per fireball)
+      for (var ei = 0; ei < this.enemies.length; ei++) {
+        var en = this.enemies[ei];
+        if (!en.hp || fb.hitEnemies[ei]) continue;
+        if (Math.hypot(fb.x - en.x, fb.y - en.y) <= fb.radius + en.radius) {
+          fb.hitEnemies[ei] = true;
+          en.struckAt = performance.now();
+          en.kickX = Math.cos(fb.angle);
+          en.kickY = Math.sin(fb.angle) - 0.35;
+          var prevHp = en.hp;
+          en.hp = Math.max(0, en.hp - fb.damage);
+          var halfHpFb = Math.ceil((en.maxHp || 12) * 0.5);
+          if (en.kind === 'boss' && prevHp > halfHpFb && en.hp <= halfHpFb) {
+            en.cooldown = 0;
+            en.warning = 0;
+          }
+          en.flash = 0.32;
+          if (!en.hp && en.kind === 'boss') this.shots.length = 0;
+          if (particles) {
+            particles.spawnRing(en.x, en.y, 10, 62, 0.26, '#ff8a2b', 2.8);
+            particles.spawnBurst(en.x, en.y, 16, 100, 300, '#ffd166', 2.0, 4.0, 0.16, 0.38);
+          }
+          if (camera) camera.shake(4.8, 0.12, Math.cos(fb.angle), Math.sin(fb.angle));
+          if (callbacks && callbacks.onSpiritImpact) callbacks.onSpiritImpact(en.x, en.y, 'heavy', Math.cos(fb.angle), Math.sin(fb.angle));
+        }
+      }
+
+      // 4. Explode dramatically on solid platform wall or max lifetime
+      var hitWall = this.isShotBlocked(fb);
+      if (hitWall || fb.life >= fb.maxLife) {
+        if (particles) {
+          particles.spawnRing(fb.x, fb.y, 12, 92, 0.34, '#ff541a', 3.6);
+          particles.spawnRing(fb.x, fb.y, 8, 64, 0.26, '#ffb238', 2.6);
+          particles.spawnRing(fb.x, fb.y, 4, 38, 0.18, '#fff6d6', 2.0);
+          particles.spawnBurst(fb.x, fb.y, 20, 120, 360, '#ffd166', 2.0, 4.5, 0.20, 0.46);
+          particles.spawnBurst(fb.x, fb.y, 14, 90, 280, '#ff4d1a', 2.2, 4.4, 0.18, 0.42);
+        }
+        if (camera) camera.shake(hitWall ? 5.6 : 3.2, hitWall ? 0.16 : 0.10);
+        if (callbacks && callbacks.onFireballExplode) callbacks.onFireballExplode();
+        this.playerShots.splice(pIdx, 1);
       }
     }
   };
@@ -103,7 +224,8 @@
   };
 
   Level.prototype.fireVolley = function (enemy) {
-    var spread = enemy.kind === 'boss' && enemy.hp <= 3 ? 1 : 0;
+    var halfHp = Math.ceil((enemy.maxHp || 12) * 0.5);
+    var spread = enemy.kind === 'boss' && enemy.hp <= halfHp ? 1 : 0;
     for (var i = -spread; i <= spread; i++) {
       var angle = enemy.aim + i * 0.35;
       this.shots.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 245,

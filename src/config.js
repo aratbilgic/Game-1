@@ -5,8 +5,16 @@
     element: 'wind',
     attackStyles: {
       wind: {
-        core: '#FFFFFF', edge: '#DCEEF5', outline: '#101827',
+        core: '#FFFFFF', edge: '#DCF8FF', outline: '#101827',
+        auraOuter: 'rgba(75, 225, 240, 0.23)', auraInner: 'rgba(150, 245, 255, 0.30)',
+        fiberTint: 'rgba(155, 246, 255, 0.92)', sparkTint: '#8af4ff',
         sweepHz: 2850, snapHz: 4900, bassHz: 62, chargeHz: 180
+      },
+      fire: {
+        core: '#FFF6D6', edge: '#FF8A2B', outline: '#2A0904',
+        auraOuter: 'rgba(255, 68, 18, 0.28)', auraInner: 'rgba(255, 168, 48, 0.36)',
+        fiberTint: 'rgba(255, 195, 92, 0.94)', sparkTint: '#FFD166',
+        sweepHz: 1650, snapHz: 3100, bassHz: 48, chargeHz: 145
       }
     },
     get attackStyle() { return this.attackStyles[this.element] || this.attackStyles.wind; },
@@ -61,6 +69,12 @@
     UPDRAFT_MAX_UP: -430,
     SPORE_BOUNCE_VY: -860,
 
+    // Fire Wings Flight
+    FIRE_FLIGHT_MAX: 2.0,
+    FIRE_FLIGHT_ACCEL: 2750,
+    FIRE_FLIGHT_MAX_UP: -340,
+    FIRE_FLIGHT_RECHARGE_RATE: 1.9,
+
     // Dash
     DASH_SPEED: 940,
     DIVE_SPEED: 760,
@@ -100,8 +114,8 @@
     CAMERA_ZOOM_SMOOTH: 1.6,
     CAMERA_BOUNDS: {
       minX: -40,
-      maxX: 11260,
-      minY: -1080,
+      maxX: 13260,
+      minY: -1280,
       maxY: 740
     },
 

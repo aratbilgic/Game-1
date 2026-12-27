@@ -191,6 +191,21 @@
       onPogoOrb: function () {
         level.learnedHints.pogo = true;
         audio.playPogoOrb();
+      },
+      onElementAbsorb: function (element) {
+        audio.playElementAbsorb(element);
+        if (element === 'fire') {
+          renderer.showBiomeBanner('ALEV ÇEKİRDEĞİ EMİLDİ', 'Katon & Alev Kanatları');
+        } else {
+          renderer.showBiomeBanner('RÜZGAR ÖZÜ DÖNDÜ', 'Saf Rüzgar Kesikleri');
+        }
+      },
+      onFireballLaunch: function (x, y, dx, dy) {
+        level.spawnFireball(x, y, dx, dy);
+        audio.playFireballLaunch();
+      },
+      onFireballExplode: function () {
+        audio.playFireballExplode();
       }
     };
 
@@ -228,11 +243,58 @@
       audio.setBulletTime(false);
       audio.setWallSliding(false);
       audio.setUpdraft(false);
+      audio.setFlying(false);
       currentBiome = 0;
       audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
       renderer.showBiomeBanner(level.biomes[0].name, level.biomes[0].sub);
       endOverlay.classList.add('hidden');
       input.consumeStepFlags();
+    }
+
+    function teleportToFireTrial() {
+      pauseBtn.hidden = false;
+      endOverlay.classList.add('hidden');
+      titleOverlay.classList.add('hidden');
+      state.mode = 'playing';
+      state.completed = false;
+      state.fadeAlpha = 0;
+      respawnState = 'none';
+      respawnTimer = 0;
+      hitstopTimer = 0;
+      accumulator = 0;
+      var sp = level.fireTrialSpawn;
+      // Activate CP4 (Zone IV Kor Tapınağı entrance)
+      var trialCp = level.checkpoints[4];
+      if (trialCp) {
+        trialCp.active = true;
+        trialCp.pulse = 1;
+        level.activeCheckpoint = { id: trialCp.id, x: sp.x, y: sp.y };
+      }
+      // Reset Zone IV-VI crystals & element cores cleanly so the Fire Temple run is fresh
+      for (var ci = 0; ci < level.crystals.length; ci++) {
+        if (level.crystals[ci].x >= 7400) {
+          level.crystals[ci].broken = false;
+          level.crystals[ci].solid = true;
+        }
+      }
+      for (var ei = 0; ei < level.elementCores.length; ei++) {
+        level.elementCores[ei].state = 'ready';
+        level.elementCores[ei].timer = 0;
+      }
+      level.resetOrbs();
+      level.resetEncounters();
+      player.reset(sp.x, sp.y);
+      particles.clear();
+      camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
+      audio.setBulletTime(false);
+      audio.setWallSliding(false);
+      audio.setUpdraft(false);
+      audio.setFlying(false);
+      currentBiome = level.getBiomeIndex(player.x + player.w * 0.5);
+      audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
+      renderer.showBiomeBanner('KOR TAPINAĞI', 'Bölge IV · Alev Çekirdeğini Yut');
+      input.consumeStepFlags();
+      input.fireTrialPressed = false;
     }
 
     function beginPlay() {
@@ -250,7 +312,9 @@
 
     function respawnAtCheckpoint() {
       var cp = level.activeCheckpoint;
+      var prevElement = player.element;
       player.reset(cp.x, cp.y);
+      if (prevElement === 'fire') player.setElement('fire');
       level.resetOrbs();
       level.resetEncounters();
       particles.clear();
@@ -260,6 +324,7 @@
       audio.setBulletTime(false);
       audio.setWallSliding(false);
       audio.setUpdraft(false);
+      audio.setFlying(false);
     }
 
     function checkCheckpointsAndGoal() {
@@ -353,11 +418,7 @@
         audio.setSuspended(false);
       } else {
         pausedAt = performance.now();
-        if (pauseMenu.showModal) pauseMenu.showModal();
-        else {
-          pauseMenu.setAttribute('open', '');
-          pauseMenu.open = true;
-        }
+        showPage(root);
         audio.setSuspended(true);
       }
     }
@@ -365,16 +426,23 @@
     pauseBtn.addEventListener('click', togglePause);
     pauseMenu.addEventListener('cancel', function (event) {
       event.preventDefault();
-      togglePause();
+      goBack();
     });
     document.getElementById('resumeBtn').addEventListener('click', togglePause);
     document.getElementById('retryBtn').addEventListener('click', function () {
       togglePause();
       resetCourse();
     });
+    var fireTrialBtn = document.getElementById('fireTrialBtn');
+    if (fireTrialBtn) {
+      fireTrialBtn.addEventListener('click', function () {
+        togglePause();
+        teleportToFireTrial();
+      });
+    }
     pauseSound.addEventListener('change', function () {
       audio.toggleMute();
-      audio.setSuspended(true);
+      if (state.mode === 'playing') audio.setSuspended(true);
       syncMuteUi();
     });
     document.getElementById('ghostToggle').addEventListener('change', function () {
@@ -383,14 +451,89 @@
     document.getElementById('effectsToggle').addEventListener('change', function () {
       state.lowEffects = !this.checked;
     });
+    var root = document.getElementById('pauseRoot');
+    var opener;
+    function showPage(page) {
+      pauseMenu.querySelectorAll('section').forEach(function (section) {
+        section.hidden = section !== page;
+      });
+      pauseMenu.setAttribute('aria-labelledby', page.querySelector('h2').id);
+      if (!pauseMenu.open) {
+        if (pauseMenu.showModal) pauseMenu.showModal();
+        else pauseMenu.setAttribute('open', '');
+      }
+      pauseMenu.scrollTop = 0;
+      page.querySelector('button,input').focus({ preventScroll: true });
+    }
+
+    function goBack() {
+      if (!root.hidden) return togglePause();
+      if (state.mode === 'playing') showPage(root);
+      else if (pauseMenu.close) pauseMenu.close();
+      else pauseMenu.removeAttribute('open');
+      opener.focus();
+    }
+
+    document.querySelectorAll('[data-page]').forEach(function (button) {
+      button.onclick = function () {
+        opener = button;
+        showPage(document.getElementById(button.dataset.page));
+      };
+    });
+    document.querySelectorAll('[data-back]').forEach(function (button) {
+      button.onclick = goBack;
+    });
+    document.querySelectorAll('[data-home]').forEach(function (button) {
+      button.onclick = function () {
+        if (pauseMenu.open) togglePause();
+        resetCourse();
+        state.mode = 'title';
+        pauseBtn.hidden = true;
+        titleOverlay.classList.remove('hidden');
+        startBtn.focus();
+      };
+    });
+
     window.addEventListener('keydown', function (event) {
-      if (event.code === 'Escape' && state.mode === 'playing') {
+      var key = event.code;
+      if (key === 'Escape' && (pauseMenu.open || state.mode === 'playing')) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!event.repeat) togglePause();
-      } else if (pauseMenu.open) {
-        event.stopImmediatePropagation();
+        if (!event.repeat) {
+          audio.playMenu(true);
+          if (pauseMenu.open) goBack();
+          else togglePause();
+        }
+        return;
       }
+      if (!pauseMenu.open && state.mode === 'playing') return;
+      var menu = pauseMenu.open ? pauseMenu : state.mode === 'title' ? titleOverlay : endOverlay;
+      var items = Array.from(menu.querySelectorAll('button,input')).filter(function (item) {
+        return !item.closest('[hidden]');
+      });
+      var index = items.indexOf(document.activeElement);
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        event.preventDefault();
+        var next = key === 'ArrowDown' ? index + 1 : (index <= 0 ? items.length : index) - 1;
+        items[next % items.length].focus();
+      } else if (key === 'Enter' || key === 'Space') {
+        event.preventDefault();
+        if (!event.repeat) (document.activeElement === muteBtn ? muteBtn : items[Math.max(0, index)]).click();
+      } else if (key === 'KeyM' && !event.repeat) {
+        pauseSound.click();
+      } else if (!pauseMenu.open && state.mode === 'completed' && (key === 'KeyR' || key === 'KeyF')) {
+        return;
+      }
+      event.stopImmediatePropagation();
+    }, true);
+
+    function menuHover(event) {
+      if (event.target.closest('button,label')) audio.playMenu(false);
+    }
+    document.addEventListener('pointerover', menuHover);
+    document.addEventListener('focusin', menuHover);
+    document.addEventListener('click', function (event) {
+      if (event.target.closest('button,input')) audio.playMenu(true);
     }, true);
 
     // Event bindings
@@ -412,10 +555,6 @@
       if (e.code === 'KeyM' && !e.repeat) {
         audio.toggleMute();
         syncMuteUi();
-      }
-      if (state.mode === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
-        e.preventDefault();
-        beginPlay();
       }
     });
 
@@ -445,6 +584,7 @@
         camera.update(rawDt, idleX, idleY, { freeTarget: true, targetZoom: camera.baseZoom });
         input.consumeStepFlags();
         input.resetPressed = false;
+        input.fireTrialPressed = false;
         renderer.render(state);
         requestAnimationFrame(frame);
         return;
@@ -455,6 +595,12 @@
         input.resetPressed = false;
         state.mode = 'playing';
         resetCourse();
+      }
+
+      // Instant jump to dedicated Fire Trial parkour (F key)
+      if (input.fireTrialPressed) {
+        input.fireTrialPressed = false;
+        teleportToFireTrial();
       }
 
       if (state.mode === 'playing') {
@@ -535,6 +681,7 @@
         state.time += cfg.FIXED_DT;
         level.update(cfg.FIXED_DT, state.time, particles, callbacks, player);
         player.updatePhysics(cfg.FIXED_DT, input, level, camera, particles, callbacks);
+        level.checkElementCores(player, camera, particles, callbacks);
         level.checkAttackHits(player, camera, particles, callbacks);
         level.updateEncounters(cfg.FIXED_DT, player, camera, particles, callbacks);
         particles.update(cfg.FIXED_DT);
@@ -552,6 +699,7 @@
 
       audio.setWallSliding(player.wallSliding && !player.bashing);
       audio.setUpdraft(player.inUpdraft && !player.bashing);
+      audio.setFlying(player.flying && !player.bashing);
 
       // Zone / Biome detection -> smooth 4-palette audio crossfade + 6-zone banner
       var bIdx = level.getBiomeIndex(player.x + player.w * 0.5);
@@ -580,6 +728,7 @@
         audio.setBulletTime(false);
         audio.setWallSliding(false);
         audio.setUpdraft(false);
+        audio.setFlying(false);
         audio.playRespawn();
         respawnState = 'fadeOut';
         respawnTimer = 0;

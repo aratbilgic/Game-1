@@ -11,6 +11,7 @@
     this.dashPressed = false;
     this.shiftAttack = false;
     this.resetPressed = false;
+    this.fireTrialPressed = false;
     this.bashPressed = false;
     this.bashReleased = false;
     this.attackPressed = false;
@@ -67,6 +68,9 @@
         }
         if (code === 'KeyR') {
           self.resetPressed = true;
+        }
+        if (code === 'KeyF') {
+          self.fireTrialPressed = true;
         }
         if (code === 'KeyE') {
           if (!self._prevBashHeld) {

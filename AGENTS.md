@@ -114,6 +114,13 @@ Parkurda iki Bash küresi, yukarı hava akımı, dikenler, zıplatıcı spor, ç
 - Yayın yolu `/Game-1/`. Kaynakları belgeye göre göreli tutun. JS veya CSS değiştiğinde `index.html` içindeki tüm script ve stil bağlantılarının ortak `?v=` değerini birlikte artırın.
 - Eksik ya da uyumsuz modüllerde başlangıç düğmesi yeniden yükleme sunar. Ses başlatılamazsa oyun sessiz sürer. Yerleşik diyalog desteği yoksa mola menüsü sayfa içinde açılır.
 
+## Güncel arayüz ve oynanış
+
+- Antigravity sürümündeki rüzgâr/alev geçişi, Alev Kanatları, Katon, Kor Tapınağı (F), saldırı animasyonları, zincir, gizli töz ve Zirve Bekçisi korunur. Arayüz fizik ve isabet verilerine yazmaz.
+- Karanlık, kutusuz menüler HTML/CSS üzerindedir. `main.js` aynı diyalogda mola, kontroller ve ayarları yönetir. ↑/↓ seçer, Enter/Space onaylar, Esc bir katman geri döner.
+- `renderer.js` ruh çubuğunu rüzgârda atılma hakkı ve bekleme süresinden, alevde uçuş yakıtından okur. Ayrı can puanı yoktur. Düşüş kararması mevcut yeniden doğma süresini kullanır.
+- `audio.js` içindeki `playMenu` mola sırasında da çalışan kısa Web Audio efektleridir. Ana sessiz ayarını izler.
+
 ## Değişiklik ve doğrulama
 
 - Mevcut IIFE/prototype ve iki boşluk girinti stilini izleyin. Ayarları mümkün olduğunca `config.js`, parkur verilerini `level.js` içinde tutun.

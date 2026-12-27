@@ -111,8 +111,9 @@
     this._ribbon = [];
     this._ribbonSampleTimer = 0;
 
-    // 4-Biome smooth visual blend & Hollow Knight-style biome banner
+    // 4-Biome smooth visual blend, Fire theme blend & Hollow Knight-style biome banner
     this._biomeWeights = [1, 0, 0, 0];
+    this._themeFireBlend = 0;
     this._bannerName = '';
     this._bannerSub = '';
     this._bannerTimer = 0;
@@ -243,7 +244,12 @@
       tail: [],          // 7 nodes
       // Procedural energy afterimages (Dash / Bash / Flip)
       ghosts: [],
-      ghostTimer: 0
+      ghostTimer: 0,
+      // Element transformation state (~0.35s smooth morph & burst)
+      elementMorph: 0,
+      morphFlash: 0,
+      morphToFire: false,
+      lastElementSeen: 'wind'
     };
 
     // 2x oversampled offscreen buffer for unified seamless spirit silhouette (covers 128x128 world px)
@@ -651,6 +657,7 @@
   Renderer.prototype._spawnClawSparks = function (player, count, power) {
     var sd = player.wallDir || this._juice.wallSide || 1;
     var wallX = sd > 0 ? player.x + player.w + 1 : player.x - 1;
+    var isFire = player.element === 'fire';
     for (var i = 0; i < count; i++) {
       var r = Math.random();
       this._ambientDust.push({
@@ -661,7 +668,9 @@
         size: 1.3 + Math.random() * 1.4,
         life: 0,
         dur: 0.16 + Math.random() * 0.16,
-        color: r < 0.4 ? 'rgba(255, 255, 255, 0.95)' : r < 0.75 ? 'rgba(150, 255, 250, 0.95)' : 'rgba(80, 245, 230, 0.9)'
+        color: isFire
+          ? (r < 0.38 ? 'rgba(255, 244, 185, 0.96)' : r < 0.76 ? 'rgba(255, 142, 36, 0.95)' : 'rgba(235, 68, 18, 0.92)')
+          : (r < 0.4 ? 'rgba(255, 255, 255, 0.95)' : r < 0.75 ? 'rgba(150, 255, 250, 0.95)' : 'rgba(80, 245, 230, 0.9)')
       });
     }
   };
@@ -834,6 +843,40 @@
 
     var absVx = Math.abs(player.vx);
     var clinging = !!player.wallClinging;
+    var isFire = player.element === 'fire';
+
+    // 0. Smooth ~0.35s Element Transformation Morph & Ember/Wind Ignition Burst
+    var curEl = player.element || 'wind';
+    if (curEl !== sp.lastElementSeen) {
+      sp.lastElementSeen = curEl;
+      sp.morphFlash = 1.0;
+      sp.morphToFire = isFire;
+      jc.auraBoost = 1.0;
+      var mcx = player.x + player.w * 0.5;
+      var mcy = player.y + player.h * 0.5;
+      var burstCount = state.lowEffects ? 8 : 16;
+      for (i = 0; i < burstCount; i++) {
+        var mAng = (i / burstCount) * Math.PI * 2 + Math.random() * 0.35;
+        var mSpd = 65 + Math.random() * 115;
+        this._ambientDust.push({
+          x: mcx + Math.cos(mAng) * 6,
+          y: mcy + Math.sin(mAng) * 6,
+          vx: Math.cos(mAng) * mSpd,
+          vy: Math.sin(mAng) * mSpd - 22,
+          size: 1.8 + Math.random() * 2.0,
+          life: 0,
+          dur: 0.28 + Math.random() * 0.18,
+          color: isFire
+            ? (i % 3 === 0 ? 'rgba(255, 244, 182, 0.96)' : i % 2 ? 'rgba(255, 138, 34, 0.94)' : 'rgba(235, 62, 16, 0.90)')
+            : (i % 2 === 0 ? 'rgba(235, 255, 255, 0.95)' : 'rgba(92, 250, 242, 0.90)')
+        });
+      }
+    }
+    var targetMorph = isFire ? 1 : 0;
+    var morphStep = dt / 0.35;
+    if (sp.elementMorph < targetMorph) sp.elementMorph = Math.min(targetMorph, sp.elementMorph + morphStep);
+    else if (sp.elementMorph > targetMorph) sp.elementMorph = Math.max(targetMorph, sp.elementMorph - morphStep);
+    if (sp.morphFlash > 0) sp.morphFlash = Math.max(0, sp.morphFlash - dt / 0.38);
 
     // 1. Climb vs Slide hysteresis on wall
     if (clinging) {
@@ -901,7 +944,9 @@
           size: 1.6 + Math.random() * 1.6,
           life: 0,
           dur: 0.24 + Math.random() * 0.14,
-          color: i % 2 === 0 ? 'rgba(235, 255, 255, 0.92)' : 'rgba(92, 250, 242, 0.88)'
+          color: isFire
+            ? (i % 2 === 0 ? 'rgba(255, 242, 180, 0.94)' : 'rgba(255, 128, 30, 0.90)')
+            : (i % 2 === 0 ? 'rgba(235, 255, 255, 0.92)' : 'rgba(92, 250, 242, 0.88)')
         });
       }
     }
@@ -921,7 +966,9 @@
           size: 1.8 + Math.random() * 2.0,
           life: 0,
           dur: 0.24 + Math.random() * 0.14,
-          color: i % 2 === 0 ? 'rgba(220, 253, 255, 0.86)' : 'rgba(110, 248, 240, 0.76)'
+          color: isFire
+            ? (i % 2 === 0 ? 'rgba(255, 236, 175, 0.88)' : 'rgba(255, 122, 28, 0.80)')
+            : (i % 2 === 0 ? 'rgba(220, 253, 255, 0.86)' : 'rgba(110, 248, 240, 0.76)')
         });
       }
     }
@@ -944,7 +991,9 @@
             size: 2.0 + Math.random() * 2.0,
             life: 0,
             dur: 0.26 + Math.random() * 0.14,
-            color: j === 0 ? 'rgba(225, 252, 255, 0.86)' : 'rgba(110, 245, 238, 0.72)'
+            color: isFire
+              ? (j === 0 ? 'rgba(255, 234, 172, 0.88)' : 'rgba(255, 114, 24, 0.76)')
+              : (j === 0 ? 'rgba(225, 252, 255, 0.86)' : 'rgba(110, 245, 238, 0.72)')
           });
         }
       }
@@ -1006,8 +1055,8 @@
       var whipPower = atkKind === 'heavy' ? 6.8 : atkKind === 'combo3' || atkKind === 'spin' ? 3.6 : 2.5;
       // Verlet stores the prior step's displacement, not a per-second velocity.
       var impulseScale = 60 * (sp.earFront.lastDt || dt);
-      var wxImp = -atkDir * whipPower * impulseScale * (atkKind === 'heavy' ? 0.72 : 0.58);
-      var wyImp = (atkKind === 'pogo' ? -whipPower * 0.65 : atkKind === 'uppercut' ? whipPower * 0.55 : atkKind === 'heavy' ? -1.45 : -0.6) * impulseScale;
+      var wxImp = -atkDir * whipPower * impulseScale * (atkKind === 'heavy' ? (player.attackAimY ? 0.25 : 0.72) : 0.58);
+      var wyImp = (atkKind === 'pogo' ? -whipPower * 0.65 : atkKind === 'uppercut' ? whipPower * 0.55 : atkKind === 'heavy' ? (player.attackAimY ? -player.attackAimY * whipPower * 0.85 : -1.45) : -0.6) * impulseScale;
       var wi;
       for (wi = 1; wi < sp.earFront.length; wi++) {
         sp.earFront[wi].ox -= wxImp * (wi / sp.earFront.length);
@@ -1138,6 +1187,7 @@
     var freeAngle = 0;
     var heavySlash = 0;
     var heavyFollow = 0;
+    var heavyAimY = 0;
     if (sp.state === 'bashLaunch') {
       var vAng = Math.atan2(player.vy, player.vx);
       if (sp.flipX < 0) {
@@ -1164,6 +1214,7 @@
       var rising = kind === 'heavy';
       var thrustBeat = Math.sin(Math.PI * phase);
       if (rising) {
+        heavyAimY = player.attackAimY || 0;
         // Fluid 4-stage curve: brief explosive coil -> 45-deg depth slash -> shoulder follow-through -> recovery
         coil = Math.sin(Math.PI * clamp(phase / 0.12, 0, 1)) * 0.55;
         var slashU = clamp((phase - 0.04) / 0.36, 0, 1);
@@ -1173,10 +1224,10 @@
         swing = heavySlash * recover;
       }
       // Render-only lunge leaves the simulation anchor and platform collision untouched.
-      sp.anchorX += player.attackDir * (rising ? swing * 11 - coil * 3.5 : cyclone ? 0 : swing * 5);
-      sp.anchorY += rising ? coil * 2.5 - swing * 1.5 : 0;
+      sp.anchorX += player.attackDir * (rising ? (heavyAimY ? swing * 3 : swing * 11 - coil * 3.5) : cyclone ? 0 : swing * 5);
+      sp.anchorY += rising ? (heavyAimY < 0 ? -swing * 5 : heavyAimY > 0 ? swing * 4 : coil * 2.5 - swing * 1.5) : 0;
       var lean = rise ? -0.24 : plunge ? 0.63 : thrust ? 0.54 : wide ? 0.35 : 0.25;
-      freeAngle = player.attackDir * (rising ? swing * 0.34 - coil * 0.16 : cyclone ? 0 : lean * (swing - coil * 0.72));
+      freeAngle = player.attackDir * (rising ? (heavyAimY < 0 ? -swing * 0.22 : heavyAimY > 0 ? swing * 0.48 : swing * 0.34 - coil * 0.16) : cyclone ? 0 : lean * (swing - coil * 0.72));
     } else if (sp.state === 'run') {
       // Energetic forward-leaning athletic 2-legged run (0.16 rad) deepening into gallop
       freeAngle = clamp(player.vx / 345, -1, 1) * (0.16 + 0.04 * sp.quadBlend);
@@ -1230,21 +1281,55 @@
       tFrX = tChestX - 5 - swing * 9 + coil * 12;
       tFrY = tChestY - 7 * stroke;
       if (rising) {
-        tHipX = 2.8 * swing - 2.5 * coil - 1.5;
-        tHipY = -14.2 + coil * 1.6;
-        tChestX = 2.0 + 10.0 * swing - 4.0 * coil;
-        tChestY = -22.2 + coil * 1.8 - 1.4 * heavyFollow;
-        tHeadX = 4.2 + 12.0 * swing - 3.5 * coil;
-        tHeadY = -30.2 + coil * 1.4 - 1.0 * heavyFollow;
-        tArch = 4.6 * swing - 2.5 * coil;
-        tHeadTilt = coil * 0.22 - swing * 0.18;
-        var armAng = lerp(2.35, -0.78, heavySlash) - heavyFollow * 0.28;
-        tFlX = tChestX + Math.cos(armAng) * 20;
-        tFlY = tChestY + Math.sin(armAng) * 18;
-        tFrX = tChestX - 15.5 * swing - 3.5 * heavyFollow + 4 * coil;
-        tFrY = tChestY - 6.5 * heavyFollow + 3 * coil;
-        tBlX = -12.5 * swing - 4;
-        tBrX = 10.5 * swing + 4;
+        if (heavyAimY < 0) {
+          tHipX = -1.5;
+          tHipY = -15.5;
+          tChestX = 1.5 * swing;
+          tChestY = -25.0 - 2.0 * swing;
+          tHeadX = 2.0 * swing;
+          tHeadY = -33.5 - 2.0 * swing;
+          tArch = -3.0 * swing;
+          tHeadTilt = -0.35 * swing;
+          var upAng = lerp(0.55, -1.78, heavySlash) - heavyFollow * 0.20;
+          tFlX = tChestX + Math.cos(upAng) * 20;
+          tFlY = tChestY + Math.sin(upAng) * 19;
+          tFrX = tChestX - 9 * swing;
+          tFrY = tChestY + 10 * swing;
+          tBlX = -6;
+          tBrX = 6;
+        } else if (heavyAimY > 0) {
+          tHipX = -1.5;
+          tHipY = -14.5;
+          tChestX = 4.0 * swing;
+          tChestY = -21.5 + 2.0 * swing;
+          tHeadX = 6.0 * swing;
+          tHeadY = -29.0 + 2.0 * swing;
+          tArch = 4.0 * swing;
+          tHeadTilt = 0.34 * swing;
+          var dnAng = lerp(-0.55, 1.78, heavySlash) + heavyFollow * 0.20;
+          tFlX = tChestX + Math.cos(dnAng) * 20;
+          tFlY = tChestY + Math.sin(dnAng) * 19;
+          tFrX = tChestX - 10 * swing;
+          tFrY = tChestY - 9 * swing;
+          tBlX = -6;
+          tBrX = 6;
+        } else {
+          tHipX = 2.8 * swing - 2.5 * coil - 1.5;
+          tHipY = -14.2 + coil * 1.6;
+          tChestX = 2.0 + 10.0 * swing - 4.0 * coil;
+          tChestY = -22.2 + coil * 1.8 - 1.4 * heavyFollow;
+          tHeadX = 4.2 + 12.0 * swing - 3.5 * coil;
+          tHeadY = -30.2 + coil * 1.4 - 1.0 * heavyFollow;
+          tArch = 4.6 * swing - 2.5 * coil;
+          tHeadTilt = coil * 0.22 - swing * 0.18;
+          var armAng = lerp(2.35, -0.78, heavySlash) - heavyFollow * 0.28;
+          tFlX = tChestX + Math.cos(armAng) * 20;
+          tFlY = tChestY + Math.sin(armAng) * 18;
+          tFrX = tChestX - 15.5 * swing - 3.5 * heavyFollow + 4 * coil;
+          tFrY = tChestY - 6.5 * heavyFollow + 3 * coil;
+          tBlX = -12.5 * swing - 4;
+          tBrX = 10.5 * swing + 4;
+        }
       } else if (cyclone) {
         tHipX = -4.5;
         tHipY = -14.5;
@@ -1346,7 +1431,7 @@
         sp.prevRunStep = stepSide;
         var fsx = player.x + player.w * 0.5 - player.facing * 2;
         var fsy = player.y + player.h;
-        anim.footSparks.push({ x: fsx, y: fsy, life: 0, dur: 0.24, r: 2 });
+        anim.footSparks.push({ x: fsx, y: fsy, life: 0, dur: 0.24, r: 2, fire: isFire });
         this._ambientDust.push({
           x: fsx,
           y: fsy - 1,
@@ -1355,7 +1440,9 @@
           size: 1.9 + Math.random() * 1.6,
           life: 0,
           dur: 0.24,
-          color: Math.random() > 0.4 ? 'rgba(130, 255, 248, 0.78)' : 'rgba(228, 252, 255, 0.72)'
+          color: isFire
+            ? (Math.random() > 0.4 ? 'rgba(255, 138, 34, 0.82)' : 'rgba(255, 238, 178, 0.76)')
+            : (Math.random() > 0.4 ? 'rgba(130, 255, 248, 0.78)' : 'rgba(228, 252, 255, 0.72)')
         });
       }
     } else if (sp.state === 'skid') {
@@ -1384,7 +1471,9 @@
           size: 1.8 + Math.random() * 1.4,
           life: 0,
           dur: 0.22 + Math.random() * 0.1,
-          color: Math.random() > 0.45 ? 'rgba(145, 255, 248, 0.88)' : 'rgba(240, 255, 255, 0.84)'
+          color: isFire
+            ? (Math.random() > 0.45 ? 'rgba(255, 148, 38, 0.90)' : 'rgba(255, 242, 188, 0.86)')
+            : (Math.random() > 0.45 ? 'rgba(145, 255, 248, 0.88)' : 'rgba(240, 255, 255, 0.84)')
         });
       }
     } else if (sp.state === 'land') {
@@ -1626,6 +1715,12 @@
     sp.brX += (tBrX - sp.brX) * poseBlend;
     sp.brY += (tBrY - sp.brY) * poseBlend;
 
+    // Smooth Flame Wings animation state (used when player.element === 'fire')
+    var targetWingOpen = player.element === 'fire' ? (player.flying ? 1.0 : !player.onGround ? 0.56 : 0.34) : 0;
+    sp.wingOpen = lerp(sp.wingOpen || 0, targetWingOpen, 1 - Math.exp(-dt * (player.flying ? 16 : 9)));
+    if (sp.wingOpen < 0.005) sp.wingOpen = 0;
+    sp.wingPhase = (sp.wingPhase || 0) + dt * (player.flying ? 16.5 : 4.2);
+
     // 7. Eye gaze & natural blinking + idle ear twitch
     var tLookX = 0.8;
     var tLookY = 0;
@@ -1684,7 +1779,9 @@
             size: 1.1 + Math.random() * 1.3,
             life: 0,
             dur: 0.26 + Math.random() * 0.2,
-            color: fr > 0.5 ? 'rgba(205, 236, 248, 0.78)' : 'rgba(120, 255, 240, 0.88)'
+            color: isFire
+              ? (fr > 0.5 ? 'rgba(255, 224, 162, 0.82)' : 'rgba(255, 134, 32, 0.90)')
+              : (fr > 0.5 ? 'rgba(205, 236, 248, 0.78)' : 'rgba(120, 255, 240, 0.88)')
           });
         }
       }
@@ -1729,8 +1826,8 @@
         earDirY = Math.cos(sp.flipAngle);
         earStiff = 1500;
       } else {
-        earDirX = -facingSign * 0.97;
-        earDirY = -0.18 - 0.18 * heavyFollow;
+        earDirX = heavyAimY ? -facingSign * 0.35 : -facingSign * 0.97;
+        earDirY = heavyAimY ? -heavyAimY * 0.92 : -0.18 - 0.18 * heavyFollow;
         earStiff = 1620;
       }
       earGrav = 0;
@@ -1803,8 +1900,8 @@
       tailStiff = 620 + 420 * heavyTension;
       tailGrav = 18;
     } else if (player.attackActive && (cyclone || rising)) {
-      tailDirX = facingSign * (cyclone ? -Math.cos(phase * Math.PI * 6) : -0.98);
-      tailDirY = cyclone ? -0.4 + twist * 0.55 : -0.10 + 0.16 * heavyFollow;
+      tailDirX = facingSign * (cyclone ? -Math.cos(phase * Math.PI * 6) : heavyAimY ? -0.32 : -0.98);
+      tailDirY = cyclone ? -0.4 + twist * 0.55 : heavyAimY ? -heavyAimY * 0.94 : -0.10 + 0.16 * heavyFollow;
       tailStiff = 1480;
       tailGrav = 0;
     } else if (highEnergy) {
@@ -1868,11 +1965,20 @@
     var tailY = tailTip.y;
 
     var moving = speedTotal > 40 || !player.onGround || highEnergy || sp.flipActive;
+    // Clear ribbons on teleport / respawn so no long streak stretches across the screen
+    if (jc.wingTrail.length > 0) {
+      var lastWt = jc.wingTrail[jc.wingTrail.length - 1];
+      if ((wingX - lastWt.x) * (wingX - lastWt.x) + (wingY - lastWt.y) * (wingY - lastWt.y) > 140 * 140) {
+        jc.wingTrail.length = 0;
+        jc.tailTrail.length = 0;
+      }
+    }
     jc.trailTimer -= dt;
     if (moving && jc.trailTimer <= 0) {
       jc.trailTimer = highEnergy ? 0.010 : 0.015;
       var energyLvl = highEnergy ? 1.0 : sp.flipActive ? 0.95 : clamp(speedTotal / 410, 0.42, 0.90);
-      var trailDur = highEnergy ? 0.46 : sp.flipActive ? 0.36 : 0.30;
+      var fastDrop = !highEnergy && !sp.flipActive && player.vy > 420;
+      var trailDur = highEnergy ? 0.46 : sp.flipActive ? 0.36 : fastDrop ? 0.16 : 0.28;
 
       jc.wingTrail.push({
         x: wingX,
@@ -1928,7 +2034,8 @@
         r: moving ? 1.2 + Math.random() * 1.5 : 1.0 + Math.random() * 1.1,
         life: 0,
         dur: moving ? 0.40 + Math.random() * 0.22 : 0.54 + Math.random() * 0.34,
-        cyan: Math.random() > 0.3
+        cyan: Math.random() > 0.3,
+        fire: isFire
       });
       if (jc.motes.length > 22) jc.motes.shift();
     }
@@ -2088,17 +2195,320 @@
     this._spirit.recoil = type === 'heavy' ? 1.35 : type === 'pogo' ? 0.35 : 0.85;
   };
 
+  // Pre-allocated buffers for Fire Spirit Phoenix Tail & Fire Ears (zero per-frame allocations)
+  var ftLeftX = new Float32Array(10);
+  var ftLeftY = new Float32Array(10);
+  var ftRightX = new Float32Array(10);
+  var ftRightY = new Float32Array(10);
+  var ftNormX = new Float32Array(10);
+  var ftNormY = new Float32Array(10);
+
+  // Reusable local-space chain buffers so the 256x256 offscreen spirit canvas NEVER receives
+  // large world coordinates (avoids Chromium/Skia GPU scanline smear at x > 4000).
+  function shiftChainToLocal(src, out, ox, oy) {
+    out.length = src.length;
+    for (var i = 0; i < src.length; i++) {
+      if (!out[i]) out[i] = { x: 0, y: 0 };
+      out[i].x = src[i].x - ox;
+      out[i].y = src[i].y - oy;
+    }
+    return out;
+  }
+  var localEarBack = [];
+  var localEarFront = [];
+  var localTail = [];
+
+  // Sharp volcanic obsidian claws with incandescent molten gold-orange tips
+  function drawObsidianClaws(bctx, joint, paw, wPaw, fm, isFar) {
+    if (fm <= 0.04) return;
+    var dx = paw.x - joint.x;
+    var dy = paw.y - joint.y;
+    var dl = Math.sqrt(dx * dx + dy * dy) || 1;
+    dx /= dl;
+    dy /= dl;
+    var nx = -dy;
+    var ny = dx;
+    var clawLen = (isFar ? 3.8 : 4.6) * fm;
+
+    bctx.save();
+    bctx.globalAlpha = fm;
+    // Glowing molten ankle/wrist ember band
+    bctx.strokeStyle = isFar ? 'rgba(215, 78, 22, 0.72)' : 'rgba(255, 148, 36, 0.90)';
+    bctx.lineWidth = isFar ? 1.15 : 1.35;
+    bctx.lineCap = 'round';
+    bctx.beginPath();
+    bctx.moveTo(paw.x - dx * 2.2 + nx * (wPaw * 0.92), paw.y - dy * 2.2 + ny * (wPaw * 0.92));
+    bctx.lineTo(paw.x - dx * 1.4 - nx * (wPaw * 0.92), paw.y - dy * 1.4 - ny * (wPaw * 0.92));
+    bctx.stroke();
+
+    // Two razor-sharp tapered obsidian-molten claws per paw
+    for (var c = -1; c <= 1; c += 2) {
+      var off = c * wPaw * 0.56;
+      var bx = paw.x + nx * off + dx * 0.3;
+      var by = paw.y + ny * off + dy * 0.3;
+      var tx = bx + dx * clawLen + nx * (c * 0.75 * fm);
+      var ty = by + dy * clawLen + ny * (c * 0.75 * fm);
+      // Obsidian base + crimson-orange claw body
+      bctx.fillStyle = isFar ? '#c43e14' : '#ff6e1a';
+      bctx.beginPath();
+      bctx.moveTo(bx + nx * 0.85, by + ny * 0.85);
+      bctx.quadraticCurveTo((bx + tx) * 0.55 + nx * (c * 0.4), (by + ty) * 0.55 + ny * (c * 0.4), tx, ty);
+      bctx.lineTo(bx - nx * 0.85, by - ny * 0.85);
+      bctx.closePath();
+      bctx.fill();
+
+      // White-hot incandescent claw tip
+      if (!isFar) {
+        bctx.fillStyle = '#fff2a8';
+        bctx.beginPath();
+        bctx.moveTo(lerp(bx, tx, 0.48) + nx * 0.38, lerp(by, ty, 0.48) + ny * 0.38);
+        bctx.lineTo(tx, ty);
+        bctx.lineTo(lerp(bx, tx, 0.48) - nx * 0.38, lerp(by, ty, 0.48) - ny * 0.38);
+        bctx.closePath();
+        bctx.fill();
+      }
+    }
+    bctx.restore();
+  }
+
+  // Sharp flame-sculpted ear splitting into flickering flame tongues at the outer half
+  function drawFireEar(bctx, nodes, baseW, fm, time, isFar, lowEffects) {
+    var n = nodes.length;
+    if (n < 2) return;
+    var i, p, prev, next, tx, ty, tl, nx, ny, u, w;
+    for (i = 0; i < n; i++) {
+      p = nodes[i];
+      prev = nodes[i > 0 ? i - 1 : i];
+      next = nodes[i < n - 1 ? i + 1 : i];
+      tx = next.x - prev.x;
+      ty = next.y - prev.y;
+      tl = Math.sqrt(tx * tx + ty * ty) || 1;
+      nx = -ty / tl;
+      ny = tx / tl;
+      ftNormX[i] = nx;
+      ftNormY[i] = ny;
+      u = i / (n - 1);
+      var flutter = Math.sin(time * 14 + i * 1.4 + (isFar ? 1.8 : 0)) * 0.35 * u * fm;
+      w = (baseW * (1 - u * 0.88)) * (1 + Math.sin(u * Math.PI) * 0.30) + flutter;
+      ftLeftX[i] = p.x + nx * w;
+      ftLeftY[i] = p.y + ny * w;
+      ftRightX[i] = p.x - nx * w;
+      ftRightY[i] = p.y - ny * w;
+    }
+
+    var root = nodes[0];
+    var tip = nodes[n - 1];
+    var eGrad = bctx.createLinearGradient(root.x, root.y, tip.x, tip.y);
+    if (isFar) {
+      eGrad.addColorStop(0, '#180b0f');
+      eGrad.addColorStop(0.42, '#9e260e');
+      eGrad.addColorStop(0.82, '#ff781c');
+      eGrad.addColorStop(1, '#ffd978');
+    } else {
+      eGrad.addColorStop(0, '#221014');
+      eGrad.addColorStop(0.32, '#c83210');
+      eGrad.addColorStop(0.72, '#ff8c20');
+      eGrad.addColorStop(1, '#fff3ab');
+    }
+
+    bctx.save();
+    bctx.globalAlpha = fm;
+    bctx.beginPath();
+    bctx.moveTo(ftLeftX[0], ftLeftY[0]);
+    for (i = 1; i < n - 1; i++) {
+      bctx.quadraticCurveTo(ftLeftX[i], ftLeftY[i], (ftLeftX[i] + ftLeftX[i + 1]) * 0.5, (ftLeftY[i] + ftLeftY[i + 1]) * 0.5);
+    }
+    var tipWave = Math.sin(time * 17 + (isFar ? 2.1 : 0.4)) * 2.2;
+    var tipX = tip.x + ftNormX[n - 1] * tipWave;
+    var tipY = tip.y + ftNormY[n - 1] * tipWave;
+    bctx.lineTo(tipX, tipY);
+    for (i = n - 2; i >= 1; i--) {
+      bctx.quadraticCurveTo(ftRightX[i], ftRightY[i], (ftRightX[i] + ftRightX[i - 1]) * 0.5, (ftRightY[i] + ftRightY[i - 1]) * 0.5);
+    }
+    bctx.lineTo(ftRightX[0], ftRightY[0]);
+    bctx.closePath();
+    bctx.fillStyle = eGrad;
+    bctx.fill();
+
+    // Secondary forked flame tongues splitting off outer ear segments
+    if (!lowEffects || !isFar) {
+      var forkIdx = n - 3;
+      var fp = nodes[forkIdx];
+      var fn = nodes[n - 1];
+      var fdx = fn.x - fp.x;
+      var fdy = fn.y - fp.y;
+      for (var s = -1; s <= 1; s += 2) {
+        if (isFar && s < 0) continue;
+        var flk = Math.sin(time * 16 + s * 1.9 + (isFar ? 1.1 : 0)) * 1.8;
+        var sx = fp.x + ftNormX[forkIdx] * s * 1.8;
+        var sy = fp.y + ftNormY[forkIdx] * s * 1.8;
+        var ex = fp.x + fdx * 0.92 + ftNormX[n - 1] * (s * 4.6 + flk);
+        var ey = fp.y + fdy * 0.92 + ftNormY[n - 1] * (s * 4.6 + flk);
+        bctx.fillStyle = s > 0 ? '#ff9824' : '#ff6418';
+        bctx.beginPath();
+        bctx.moveTo(sx, sy);
+        bctx.quadraticCurveTo((sx + ex) * 0.5 + ftNormX[forkIdx] * s * 2.4, (sy + ey) * 0.5 + ftNormY[forkIdx] * s * 2.4, ex, ey);
+        bctx.quadraticCurveTo((sx + ex) * 0.55, (sy + ey) * 0.55, sx - fdx * 0.15, sy - fdy * 0.15);
+        bctx.closePath();
+        bctx.fill();
+      }
+    }
+
+    // Incandescent inner flame filament
+    if (!isFar) {
+      bctx.strokeStyle = 'rgba(255, 244, 182, 0.85)';
+      bctx.lineWidth = 1.25;
+      bctx.lineCap = 'round';
+      bctx.beginPath();
+      bctx.moveTo(nodes[1].x, nodes[1].y);
+      for (i = 2; i < n; i++) {
+        bctx.lineTo(nodes[i].x, nodes[i].y);
+      }
+      bctx.stroke();
+    }
+    bctx.restore();
+  }
+
+  // Voluminous multi-tongued Phoenix / Fox Fire Tail splitting into 2-3 living flame tongues
+  function drawFireTail(bctx, nodes, fm, time, lowEffects) {
+    var n = nodes.length;
+    if (n < 3) return;
+    var i, p, prev, next, tx, ty, tl, nx, ny, u, swell, w;
+    for (i = 0; i < n; i++) {
+      p = nodes[i];
+      prev = nodes[i > 0 ? i - 1 : i];
+      next = nodes[i < n - 1 ? i + 1 : i];
+      tx = next.x - prev.x;
+      ty = next.y - prev.y;
+      tl = Math.sqrt(tx * tx + ty * ty) || 1;
+      nx = -ty / tl;
+      ny = tx / tl;
+      ftNormX[i] = nx;
+      ftNormY[i] = ny;
+      u = i / (n - 1);
+      // Lush fox-phoenix tail swell peaking around 42% along the tail
+      swell = Math.sin(Math.pow(u, 0.78) * Math.PI);
+      var wave = Math.sin(time * 13 - i * 1.15) * 1.1 * u;
+      w = (4.1 * (1 - u * 0.75) + 3.9 * swell);
+      ftLeftX[i] = p.x + nx * (w + wave);
+      ftLeftY[i] = p.y + ny * (w + wave);
+      ftRightX[i] = p.x - nx * (w - wave);
+      ftRightY[i] = p.y - ny * (w - wave);
+    }
+
+    var root = nodes[0];
+    var tip = nodes[n - 1];
+    var preTip = nodes[n - 2];
+    var tdx = tip.x - preTip.x;
+    var tdy = tip.y - preTip.y;
+    var tdl = Math.sqrt(tdx * tdx + tdy * tdy) || 1;
+    tdx /= tdl;
+    tdy /= tdl;
+
+    bctx.save();
+    bctx.globalAlpha = fm;
+
+    // 1. Main lush crimson -> blazing orange -> gold Phoenix tail plume
+    var mainTipWave = Math.sin(time * 14.5) * 2.8;
+    var mainTipX = tip.x + tdx * 7.5 + ftNormX[n - 1] * mainTipWave;
+    var mainTipY = tip.y + tdy * 7.5 + ftNormY[n - 1] * mainTipWave;
+    var tGrad = bctx.createLinearGradient(root.x, root.y, mainTipX, mainTipY);
+    tGrad.addColorStop(0, '#1d0d11');
+    tGrad.addColorStop(0.22, '#b8280c');
+    tGrad.addColorStop(0.58, '#ff7218');
+    tGrad.addColorStop(0.86, '#ffb636');
+    tGrad.addColorStop(1, '#fff4b8');
+
+    bctx.beginPath();
+    bctx.moveTo(ftLeftX[0], ftLeftY[0]);
+    for (i = 1; i < n - 1; i++) {
+      bctx.quadraticCurveTo(ftLeftX[i], ftLeftY[i], (ftLeftX[i] + ftLeftX[i + 1]) * 0.5, (ftLeftY[i] + ftLeftY[i + 1]) * 0.5);
+    }
+    bctx.quadraticCurveTo(ftLeftX[n - 1], ftLeftY[n - 1], mainTipX, mainTipY);
+    bctx.quadraticCurveTo(ftRightX[n - 1], ftRightY[n - 1], (ftRightX[n - 1] + ftRightX[n - 2]) * 0.5, (ftRightY[n - 1] + ftRightY[n - 2]) * 0.5);
+    for (i = n - 2; i >= 1; i--) {
+      bctx.quadraticCurveTo(ftRightX[i], ftRightY[i], (ftRightX[i] + ftRightX[i - 1]) * 0.5, (ftRightY[i] + ftRightY[i - 1]) * 0.5);
+    }
+    bctx.lineTo(ftRightX[0], ftRightY[0]);
+    bctx.closePath();
+    bctx.fillStyle = tGrad;
+    bctx.fill();
+
+    // 2. Split upper & lower living flame tongues branching from mid-outer tail
+    var tongueCount = lowEffects ? 1 : 2;
+    for (var tg = 0; tg < tongueCount; tg++) {
+      var side = tg === 0 ? 1 : -1;
+      var bIdx = tg === 0 ? n - 3 : n - 4;
+      var bp = nodes[bIdx];
+      var bnX = ftNormX[bIdx] * side;
+      var bnY = ftNormY[bIdx] * side;
+      var flick = Math.sin(time * (15.5 + tg * 2.3) + side * 1.7) * 3.0;
+      var forkTipX = tip.x + tdx * (4.2 - tg * 1.5) + ftNormX[n - 1] * (side * (7.8 + tg * 1.6) + flick);
+      var forkTipY = tip.y + tdy * (4.2 - tg * 1.5) + ftNormY[n - 1] * (side * (7.8 + tg * 1.6) + flick);
+      var ctrlX = (bp.x + forkTipX) * 0.52 + bnX * 5.4;
+      var ctrlY = (bp.y + forkTipY) * 0.52 + bnY * 5.4;
+
+      var fGrad = bctx.createLinearGradient(bp.x, bp.y, forkTipX, forkTipY);
+      fGrad.addColorStop(0, '#e03c10');
+      fGrad.addColorStop(0.55, '#ff9422');
+      fGrad.addColorStop(1, '#fff2ad');
+      bctx.fillStyle = fGrad;
+      bctx.beginPath();
+      bctx.moveTo(bp.x + bnX * 2.4, bp.y + bnY * 2.4);
+      bctx.quadraticCurveTo(ctrlX, ctrlY, forkTipX, forkTipY);
+      bctx.quadraticCurveTo((bp.x + forkTipX) * 0.55 + bnX * 1.0, (bp.y + forkTipY) * 0.55 + bnY * 1.0,
+        nodes[bIdx + 1].x + bnX * 0.8, nodes[bIdx + 1].y + bnY * 0.8);
+      bctx.closePath();
+      bctx.fill();
+    }
+
+    // 3. Hot molten white-gold inner core tongue running down the center of the Phoenix tail
+    bctx.beginPath();
+    bctx.moveTo(nodes[1].x + ftNormX[1] * 1.6, nodes[1].y + ftNormY[1] * 1.6);
+    for (i = 2; i < n - 1; i++) {
+      var cw = 2.2 * Math.sin((i / n) * Math.PI);
+      bctx.lineTo(nodes[i].x + ftNormX[i] * cw, nodes[i].y + ftNormY[i] * cw);
+    }
+    bctx.lineTo(tip.x + tdx * 3.5 + ftNormX[n - 1] * (mainTipWave * 0.5), tip.y + tdy * 3.5 + ftNormY[n - 1] * (mainTipWave * 0.5));
+    for (i = n - 2; i >= 2; i--) {
+      var cw2 = 2.2 * Math.sin((i / n) * Math.PI);
+      bctx.lineTo(nodes[i].x - ftNormX[i] * cw2, nodes[i].y - ftNormY[i] * cw2);
+    }
+    bctx.lineTo(nodes[1].x - ftNormX[1] * 1.6, nodes[1].y - ftNormY[1] * 1.6);
+    bctx.closePath();
+    bctx.fillStyle = 'rgba(255, 244, 186, 0.86)';
+    bctx.fill();
+    bctx.restore();
+  }
+
   Renderer.prototype._drawProceduralSpirit = function (ctx, player) {
     var sp = this._spirit;
     var jc = this._juice;
     if (!sp.initialized) return;
 
     var highEnergy = !player.attackActive && (sp.state === 'dash' || sp.state === 'bashLaunch');
+    var rawMorph = clamp(sp.elementMorph || 0, 0, 1);
+    var fm = rawMorph * rawMorph * (3 - 2 * rawMorph); // Smoothstep 0 (Wind) <-> 1 (Fire Ifrit/Phoenix-Fox)
+    var isFireMode = fm > 0.5;
+    var time = this._realTime;
 
-    // Unified frameless lineless palette: cool pale cyan for far depth limbs vs pure glowing white-ice core
-    var farFill = player.dashAvailable ? '#83c9ef' : '#669ac8';
-    var coreFill = player.dashAvailable ? '#f4ffff' : '#d2ecfa';
-    var coreSoft = player.dashAvailable ? '#daf8ff' : '#a8d3e8';
+    // Smoothly morphing Wind <-> Volcanic Obsidian Fire palette
+    var windFarRgb = player.dashAvailable ? [131, 201, 239] : [102, 154, 200];
+    var windCoreRgb = player.dashAvailable ? [244, 255, 255] : [210, 236, 250];
+    var windSoftRgb = player.dashAvailable ? [218, 248, 255] : [168, 211, 232];
+    var fireFarRgb = player.dashAvailable ? [26, 13, 17] : [18, 10, 14];
+    var fireCoreRgb = player.dashAvailable ? [36, 17, 21] : [25, 13, 17];
+    var fireSoftRgb = player.dashAvailable ? [20, 10, 13] : [15, 8, 11];
+
+    var farFill = fm <= 0.004 ? (player.dashAvailable ? '#83c9ef' : '#669ac8')
+      : fm >= 0.996 ? (player.dashAvailable ? '#1a0d11' : '#120a0e')
+      : lerpRgb(windFarRgb, fireFarRgb, fm);
+    var coreFill = fm <= 0.004 ? (player.dashAvailable ? '#f4ffff' : '#d2ecfa')
+      : fm >= 0.996 ? (player.dashAvailable ? '#241115' : '#190d11')
+      : lerpRgb(windCoreRgb, fireCoreRgb, fm);
+    var coreSoft = fm <= 0.004 ? (player.dashAvailable ? '#daf8ff' : '#a8d3e8')
+      : fm >= 0.996 ? (player.dashAvailable ? '#140a0d' : '#0f080b')
+      : lerpRgb(windSoftRgb, fireSoftRgb, fm);
 
     // World-space anatomical landmarks
     var hipW = this._spiritToWorld(sp.hipX, sp.hipY);
@@ -2133,45 +2543,90 @@
     var auraCx = (chestW.x + hipW.x) * 0.5;
     var auraCy = (chestW.y + hipW.y) * 0.5;
 
-    // Keep the ambient character glow separate from the wind strokes.
+    // --- 1. AMBIENT HALO, TRANSFORMATION FLARE & ALL MOVEMENT TRAILS (100% Element-Driven, ZERO Turquoise in Fire!) ---
+    var trOut1 = fm <= 0.01 ? '56, 248, 226' : fm >= 0.99 ? '255, 102, 22'
+      : Math.round(lerp(56, 255, fm)) + ',' + Math.round(lerp(248, 102, fm)) + ',' + Math.round(lerp(226, 22, fm));
+    var trCore1 = fm <= 0.01 ? '238, 255, 252' : fm >= 0.99 ? '255, 242, 185'
+      : Math.round(lerp(238, 255, fm)) + ',' + Math.round(lerp(255, 242, fm)) + ',' + Math.round(lerp(252, 185, fm));
+    var trOut2 = fm <= 0.01 ? '72, 236, 255' : fm >= 0.99 ? '255, 138, 30'
+      : Math.round(lerp(72, 255, fm)) + ',' + Math.round(lerp(236, 138, fm)) + ',' + Math.round(lerp(255, 30, fm));
+    var trCore2 = fm <= 0.01 ? '242, 255, 255' : fm >= 0.99 ? '255, 246, 202'
+      : Math.round(lerp(242, 255, fm)) + ',' + Math.round(lerp(255, 246, fm)) + ',' + Math.round(lerp(255, 202, fm));
+
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
     if (!player.attackActive) {
-      var breathWave = Math.sin(this._realTime * 3.1);
-      var auraPulse = 1 + breathWave * 0.08 + jc.auraBoost * 0.25;
-      var haloR = (player.bashing ? 68 : highEnergy ? 58 : player.dashAvailable ? 48 : 36) * auraPulse;
-      var centerAlpha = Math.min(0.30, (player.bashing ? 0.24 : highEnergy ? 0.22 : player.dashAvailable ? 0.14 : 0.09) + jc.auraBoost * 0.08);
+      var breathWave = Math.sin(time * 3.1);
+      var auraPulse = 1 + breathWave * 0.08 + jc.auraBoost * 0.25 + (player.flying ? 0.16 : 0);
+      var haloR = (player.bashing ? 68 : highEnergy ? 58 : player.flying ? 62 : player.dashAvailable ? 50 : 38) * auraPulse;
+      var centerAlpha = Math.min(0.34, (player.bashing ? 0.24 : highEnergy ? 0.22 : player.flying ? 0.25 : player.dashAvailable ? 0.15 : 0.09) + jc.auraBoost * 0.08);
 
       var glow = ctx.createRadialGradient(auraCx, auraCy, 3, auraCx, auraCy, haloR);
-      glow.addColorStop(0, 'rgba(225, 254, 255, ' + centerAlpha.toFixed(3) + ')');
-      glow.addColorStop(0.38, 'rgba(72, 175, 255, ' + (centerAlpha * 0.72).toFixed(3) + ')');
-      glow.addColorStop(1, 'rgba(64, 220, 230, 0)');
+      var g0r = Math.round(lerp(225, 255, fm)), g0g = Math.round(lerp(254, 242, fm)), g0b = Math.round(lerp(255, 195, fm));
+      var g1r = Math.round(lerp(72, 255, fm)), g1g = Math.round(lerp(175, 122, fm)), g1b = Math.round(lerp(255, 28, fm));
+      var g2r = Math.round(lerp(64, 255, fm)), g2g = Math.round(lerp(220, 52, fm)), g2b = Math.round(lerp(230, 12, fm));
+      glow.addColorStop(0, 'rgba(' + g0r + ',' + g0g + ',' + g0b + ',' + centerAlpha.toFixed(3) + ')');
+      glow.addColorStop(0.38, 'rgba(' + g1r + ',' + g1g + ',' + g1b + ',' + (centerAlpha * 0.78).toFixed(3) + ')');
+      glow.addColorStop(1, 'rgba(' + g2r + ',' + g2g + ',' + g2b + ', 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(auraCx, auraCy, haloR, 0, Math.PI * 2);
       ctx.fill();
 
       if (player.onGround) {
-        var groundBounce = ctx.createRadialGradient(sp.anchorX, sp.anchorY, 2, sp.anchorX, sp.anchorY, 40);
-        groundBounce.addColorStop(0, 'rgba(155, 250, 245, 0.16)');
-        groundBounce.addColorStop(1, 'rgba(72, 235, 230, 0)');
+        var groundBounce = ctx.createRadialGradient(sp.anchorX, sp.anchorY, 2, sp.anchorX, sp.anchorY, 42);
+        var gbr = Math.round(lerp(155, 255, fm)), gbg = Math.round(lerp(250, 145, fm)), gbb = Math.round(lerp(245, 38, fm));
+        var gb2r = Math.round(lerp(72, 255, fm)), gb2g = Math.round(lerp(235, 68, fm)), gb2b = Math.round(lerp(230, 16, fm));
+        groundBounce.addColorStop(0, 'rgba(' + gbr + ',' + gbg + ',' + gbb + ',' + (0.16 + 0.06 * fm).toFixed(3) + ')');
+        groundBounce.addColorStop(1, 'rgba(' + gb2r + ',' + gb2g + ',' + gb2b + ', 0)');
         ctx.fillStyle = groundBounce;
         ctx.beginPath();
-        ctx.ellipse(sp.anchorX, sp.anchorY + 1, 40, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(sp.anchorX, sp.anchorY + 1, 42, 9.5, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Twin neon energy ribbons streaming from Verlet ear & tail tips
-      this._drawSpiritRibbon(ctx, jc.wingTrail, '56, 248, 226', '238, 255, 252');
-      if (!sp.coil) this._drawSpiritRibbon(ctx, jc.tailTrail, '72, 236, 255', '242, 255, 255');
+      // Twin energy ribbons streaming from Verlet ear & tail tips (cyan in wind, ember-gold in fire)
+      this._drawSpiritRibbon(ctx, jc.wingTrail, trOut1, trCore1);
+      if (!sp.coil) this._drawSpiritRibbon(ctx, jc.tailTrail, trOut2, trCore2);
     }
-    // 360° Somersault glowing neon ring & crescent arc
+
+    // ~0.35s Element Transformation Ignition Burst (molten ring + core flare on absorb)
+    if (sp.morphFlash > 0.01) {
+      var mfProg = 1 - sp.morphFlash;
+      var mfEase = 1 - Math.pow(1 - mfProg, 3);
+      var mfFire = !!sp.morphToFire;
+      var mfRad = 12 + mfEase * 58;
+      ctx.strokeStyle = mfFire
+        ? 'rgba(255, 162, 42, ' + (sp.morphFlash * 0.92).toFixed(3) + ')'
+        : 'rgba(120, 252, 246, ' + (sp.morphFlash * 0.90).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.0, 4.2 * sp.morphFlash);
+      ctx.beginPath();
+      ctx.arc(auraCx, auraCy, mfRad, 0, Math.PI * 2);
+      ctx.stroke();
+
+      var mfGlow = ctx.createRadialGradient(auraCx, auraCy, 2, auraCx, auraCy, 36 * sp.morphFlash + 10);
+      mfGlow.addColorStop(0, mfFire
+        ? 'rgba(255, 246, 198, ' + (sp.morphFlash * 0.68).toFixed(3) + ')'
+        : 'rgba(235, 255, 255, ' + (sp.morphFlash * 0.65).toFixed(3) + ')');
+      mfGlow.addColorStop(0.55, mfFire
+        ? 'rgba(255, 108, 24, ' + (sp.morphFlash * 0.42).toFixed(3) + ')'
+        : 'rgba(75, 238, 248, ' + (sp.morphFlash * 0.38).toFixed(3) + ')');
+      mfGlow.addColorStop(1, 'rgba(255, 60, 12, 0)');
+      ctx.fillStyle = mfGlow;
+      ctx.beginPath();
+      ctx.arc(auraCx, auraCy, 36 * sp.morphFlash + 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 360° Somersault glowing ring & crescent arc
     if (sp.flipRing) {
       var frt = sp.flipRing.life / sp.flipRing.dur;
       var frEase = 1 - Math.pow(1 - frt, 3);
       var frRad = sp.flipRing.r0 + (sp.flipRing.r1 - sp.flipRing.r0) * frEase;
-      ctx.strokeStyle = 'rgba(130, 255, 248, ' + ((1 - frt) * 0.72).toFixed(3) + ')';
+      ctx.strokeStyle = isFireMode
+        ? 'rgba(255, 158, 42, ' + ((1 - frt) * 0.80).toFixed(3) + ')'
+        : 'rgba(130, 255, 248, ' + ((1 - frt) * 0.72).toFixed(3) + ')';
       ctx.lineWidth = Math.max(0.8, 2.8 * (1 - frt));
       ctx.beginPath();
       ctx.arc(sp.flipRing.x, sp.flipRing.y, frRad, 0, Math.PI * 2);
@@ -2184,13 +2639,17 @@
         var fa0 = sp.flipArc[fi];
         var fa1 = sp.flipArc[fi + 1];
         var ff = Math.max(0, 1 - fa0.life / fa0.dur) * ((fi + 1) / sp.flipArc.length);
-        ctx.strokeStyle = 'rgba(110, 252, 246, ' + (ff * 0.55).toFixed(3) + ')';
+        ctx.strokeStyle = isFireMode
+          ? 'rgba(255, 108, 24, ' + (ff * 0.62).toFixed(3) + ')'
+          : 'rgba(110, 252, 246, ' + (ff * 0.55).toFixed(3) + ')';
         ctx.lineWidth = 6.5 * ff;
         ctx.beginPath();
         ctx.moveTo(fa0.x, fa0.y);
         ctx.lineTo(fa1.x, fa1.y);
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(245, 255, 255, ' + (ff * 0.88).toFixed(3) + ')';
+        ctx.strokeStyle = isFireMode
+          ? 'rgba(255, 244, 192, ' + (ff * 0.92).toFixed(3) + ')'
+          : 'rgba(245, 255, 255, ' + (ff * 0.88).toFixed(3) + ')';
         ctx.lineWidth = Math.max(0.8, 2.2 * ff);
         ctx.beginPath();
         ctx.moveTo(fa0.x, fa0.y);
@@ -2204,7 +2663,9 @@
       var gh = sp.ghosts[gi];
       var gFade = Math.max(0, 1 - gh.life / gh.dur);
       var ga = gFade * gFade * gh.alpha;
-      ctx.strokeStyle = 'rgba(120, 252, 248, ' + (ga * 0.85).toFixed(3) + ')';
+      ctx.strokeStyle = isFireMode
+        ? 'rgba(255, 118, 26, ' + (ga * 0.92).toFixed(3) + ')'
+        : 'rgba(120, 252, 248, ' + (ga * 0.85).toFixed(3) + ')';
       ctx.lineWidth = 7 * gFade;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -2213,20 +2674,28 @@
       ctx.lineTo(gh.hx, gh.hy);
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(215, 255, 255, ' + ga.toFixed(3) + ')';
+      ctx.fillStyle = isFireMode
+        ? 'rgba(255, 236, 172, ' + ga.toFixed(3) + ')'
+        : 'rgba(215, 255, 255, ' + ga.toFixed(3) + ')';
       ctx.beginPath();
       ctx.arc(gh.hx, gh.hy, 6.2 * (0.6 + 0.4 * gFade), 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Subtle shedding energy motes
+    // Shedding energy / ember motes
     for (var mi = 0; mi < jc.motes.length; mi++) {
       var m = jc.motes[mi];
       var mf = Math.max(0, 1 - m.life / m.dur);
       var mr = m.r * (0.45 + 0.55 * mf);
+      var mFire = m.fire !== undefined ? m.fire : isFireMode;
       var mg = ctx.createRadialGradient(m.x, m.y, 0.2, m.x, m.y, mr * 2.2);
-      mg.addColorStop(0, m.cyan ? 'rgba(170, 255, 245, ' + (mf * 0.82).toFixed(3) + ')' : 'rgba(255, 255, 255, ' + (mf * 0.85).toFixed(3) + ')');
-      mg.addColorStop(1, 'rgba(64, 240, 228, 0)');
+      if (mFire) {
+        mg.addColorStop(0, m.cyan ? 'rgba(255, 168, 48, ' + (mf * 0.90).toFixed(3) + ')' : 'rgba(255, 246, 196, ' + (mf * 0.92).toFixed(3) + ')');
+        mg.addColorStop(1, 'rgba(255, 68, 16, 0)');
+      } else {
+        mg.addColorStop(0, m.cyan ? 'rgba(170, 255, 245, ' + (mf * 0.82).toFixed(3) + ')' : 'rgba(255, 255, 255, ' + (mf * 0.85).toFixed(3) + ')');
+        mg.addColorStop(1, 'rgba(64, 240, 228, 0)');
+      }
       ctx.fillStyle = mg;
       ctx.beginPath();
       ctx.arc(m.x, m.y, mr * 2.2, 0, Math.PI * 2);
@@ -2237,9 +2706,15 @@
     if (!player.attackActive && (player.dashTimer > 0 || player.bashMomentumTimer > 0.03)) {
       var tailEnd = sp.tail[sp.tail.length - 1];
       var lanceGrad = ctx.createLinearGradient(headW.x, headW.y, tailEnd.x, tailEnd.y);
-      lanceGrad.addColorStop(0, 'rgba(240, 255, 255, 0.55)');
-      lanceGrad.addColorStop(0.5, 'rgba(85, 250, 245, 0.32)');
-      lanceGrad.addColorStop(1, 'rgba(72, 235, 245, 0)');
+      if (isFireMode) {
+        lanceGrad.addColorStop(0, 'rgba(255, 244, 196, 0.65)');
+        lanceGrad.addColorStop(0.5, 'rgba(255, 122, 26, 0.42)');
+        lanceGrad.addColorStop(1, 'rgba(255, 52, 12, 0)');
+      } else {
+        lanceGrad.addColorStop(0, 'rgba(240, 255, 255, 0.55)');
+        lanceGrad.addColorStop(0.5, 'rgba(85, 250, 245, 0.32)');
+        lanceGrad.addColorStop(1, 'rgba(72, 235, 245, 0)');
+      }
       ctx.strokeStyle = lanceGrad;
       ctx.lineWidth = 11;
       ctx.lineCap = 'round';
@@ -2250,20 +2725,15 @@
     }
     ctx.restore();
 
-    // --- 2. UNIFIED SEAMLESS ORGANIC SILHOUETTE (2x Offscreen Buffer, ZERO dark outlines!) ---
+    // --- 2. UNIFIED SEAMLESS ORGANIC SILHOUETTE (2x Offscreen Buffer, 256x256, local-space coords) ---
     var bctx = this._spiritCtx;
     var bufCx = auraCx;
     var bufCy = auraCy;
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.clearRect(0, 0, 256, 256);
-    bctx.setTransform(2, 0, 0, 2, 128 - bufCx * 2, 128 - bufCy * 2);
+    bctx.setTransform(2, 0, 0, 2, 128, 128);
 
-    // Pass A: Far Depth Layer (cool glacier-cyan #a8dff0, lineless)
-    this._drawVerletChain(bctx, sp.earBack, 3.2, 0.72, farFill, null, null);
-    this._drawSeamlessLimb(bctx, brRoot, brJoint, brPaw, 3.5, 2.35, 1.7, farFill);
-    this._drawSeamlessLimb(bctx, frRoot, frJoint, frPaw, 3.1, 2.1, 1.55, farFill);
-
-    // Pass B: Continuous Unified Spine-Waist-Chest-Neck-Head-Snout Envelope (ONE unbroken Bezier path!)
+    // Compute unit direction vectors from world points, then shift all draw points to buffer-local [-64..+64]
     var headForward = this._headPoint(10, 0);
     var headUp = this._headPoint(0, -10);
     var fvx = headForward.x - headW.x;
@@ -2285,39 +2755,117 @@
     bnx /= bnl;
     bny /= bnl;
 
+    var wingAnchorX = chestW.x;
+    var wingAnchorY = chestW.y;
+    hipW = { x: hipW.x - bufCx, y: hipW.y - bufCy };
+    chestW = { x: chestW.x - bufCx, y: chestW.y - bufCy };
+    midSpineW = { x: midSpineW.x - bufCx, y: midSpineW.y - bufCy };
+    headW = { x: headW.x - bufCx, y: headW.y - bufCy };
+    flRoot = { x: flRoot.x - bufCx, y: flRoot.y - bufCy };
+    flJoint = { x: flJoint.x - bufCx, y: flJoint.y - bufCy };
+    flPaw = { x: flPaw.x - bufCx, y: flPaw.y - bufCy };
+    frRoot = { x: frRoot.x - bufCx, y: frRoot.y - bufCy };
+    frJoint = { x: frJoint.x - bufCx, y: frJoint.y - bufCy };
+    frPaw = { x: frPaw.x - bufCx, y: frPaw.y - bufCy };
+    blRoot = { x: blRoot.x - bufCx, y: blRoot.y - bufCy };
+    blJoint = { x: blJoint.x - bufCx, y: blJoint.y - bufCy };
+    blPaw = { x: blPaw.x - bufCx, y: blPaw.y - bufCy };
+    brRoot = { x: brRoot.x - bufCx, y: brRoot.y - bufCy };
+    brJoint = { x: brJoint.x - bufCx, y: brJoint.y - bufCy };
+    brPaw = { x: brPaw.x - bufCx, y: brPaw.y - bufCy };
+    var earBackL = shiftChainToLocal(sp.earBack, localEarBack, bufCx, bufCy);
+    var earFrontL = shiftChainToLocal(sp.earFront, localEarFront, bufCx, bufCy);
+    var tailL = shiftChainToLocal(sp.tail, localTail, bufCx, bufCy);
+
+    // Pass A: Far Depth Layer (far ear, far curved horn in Fire Form, far limbs & obsidian claws)
+    if (fm < 0.995) {
+      bctx.save();
+      bctx.globalAlpha = 1 - fm;
+      this._drawVerletChain(bctx, earBackL, 3.2, 0.72, farFill, null, null);
+      bctx.restore();
+    }
+    if (fm > 0.005) {
+      drawFireEar(bctx, earBackL, 3.4, fm, time, true, this._lowEffects);
+      // Far curved obsidian horn sweeping back-up from far brow
+      var fHornBase = { x: headW.x + fvx * 3.8 + uvx * 6.8, y: headW.y + fvy * 3.8 + uvy * 6.8 };
+      var fHornTip = {
+        x: headW.x - fvx * (9.5 * fm) + uvx * (17.5 * fm),
+        y: headW.y - fvy * (9.5 * fm) + uvy * (17.5 * fm)
+      };
+      var fHornCtrl = { x: headW.x + fvx * 0.4 + uvx * (14.5 * fm), y: headW.y + fvy * 0.4 + uvy * (14.5 * fm) };
+      var fhGrad = bctx.createLinearGradient(fHornBase.x, fHornBase.y, fHornTip.x, fHornTip.y);
+      fhGrad.addColorStop(0, '#12080b');
+      fhGrad.addColorStop(0.55, '#8a220c');
+      fhGrad.addColorStop(0.85, '#ff861e');
+      fhGrad.addColorStop(1, '#ffe694');
+      bctx.save();
+      bctx.globalAlpha = fm;
+      bctx.fillStyle = fhGrad;
+      bctx.beginPath();
+      bctx.moveTo(fHornBase.x + fvx * 1.9, fHornBase.y + fvy * 1.9);
+      bctx.quadraticCurveTo(fHornCtrl.x + uvx * 1.2, fHornCtrl.y + uvy * 1.2, fHornTip.x, fHornTip.y);
+      bctx.quadraticCurveTo(fHornCtrl.x - fvx * 2.2 - uvx * 1.0, fHornCtrl.y - fvy * 2.2 - uvy * 1.0,
+        fHornBase.x - fvx * 2.1, fHornBase.y - fvy * 2.1);
+      bctx.closePath();
+      bctx.fill();
+      bctx.restore();
+    }
+    this._drawSeamlessLimb(bctx, brRoot, brJoint, brPaw, 3.5, 2.35, 1.7, farFill);
+    this._drawSeamlessLimb(bctx, frRoot, frJoint, frPaw, 3.1, 2.1, 1.55, farFill);
+    if (fm > 0.04) {
+      drawObsidianClaws(bctx, brJoint, brPaw, 1.7, fm, true);
+      drawObsidianClaws(bctx, frJoint, frPaw, 1.55, fm, true);
+    }
+
+    // Pass B: Continuous Unified Spine-Waist-Chest-Neck-Head-Snout Envelope
+    var chestExpand = 0.6 * fm;
+    var snoutExtend = 1.4 * fm;
     var hipBack = { x: hipW.x + bnx * 5.4, y: hipW.y + bny * 5.4 };
     var hipTail = { x: hipW.x - fvx * 5.2, y: hipW.y - fvy * 5.2 };
     var hipBelly = { x: hipW.x - bnx * 4.8, y: hipW.y - bny * 4.8 };
     var waistBack = { x: midSpineW.x + bnx * 4.8, y: midSpineW.y + bny * 4.8 };
-    var waistBelly = { x: midSpineW.x - bnx * 4.1, y: midSpineW.y - bny * 4.1 };
-    var chestBack = { x: chestW.x + bnx * 5.8, y: chestW.y + bny * 5.8 };
-    var chestBelly = { x: chestW.x - bnx * 5.2, y: chestW.y - bny * 5.2 };
+    var waistBelly = { x: midSpineW.x - bnx * (4.1 - 0.35 * fm), y: midSpineW.y - bny * (4.1 - 0.35 * fm) };
+    var chestBack = { x: chestW.x + bnx * (5.8 + chestExpand), y: chestW.y + bny * (5.8 + chestExpand) };
+    var chestBelly = { x: chestW.x - bnx * (5.2 + chestExpand * 0.7), y: chestW.y - bny * (5.2 + chestExpand * 0.7) };
 
-    // Head landmarks fused directly onto neck (NO separate floating ball!)
     var nape = { x: headW.x - fvx * 6.5 + uvx * 2.5, y: headW.y - fvy * 6.5 + uvy * 2.5 };
     var crown = { x: headW.x - fvx * 1.2 + uvx * 8.4, y: headW.y - fvy * 1.2 + uvy * 8.4 };
-    var tuftTip = { x: headW.x + fvx * 4.2 + uvx * 11.4, y: headW.y + fvy * 4.2 + uvy * 11.4 };
-    var brow = { x: headW.x + fvx * 5.8 + uvx * 5.8, y: headW.y + fvy * 5.8 + uvy * 5.8 };
-    var snout = { x: headW.x + fvx * 9.8 - uvx * 0.4, y: headW.y + fvy * 9.8 - uvy * 0.4 };
-    var chin = { x: headW.x + fvx * 4.2 - uvx * 5.8, y: headW.y + fvy * 4.2 - uvy * 5.8 };
+    var tuftTip = {
+      x: headW.x + fvx * lerp(4.2, 2.0, fm) + uvx * lerp(11.4, 9.6, fm),
+      y: headW.y + fvy * lerp(4.2, 2.0, fm) + uvy * lerp(11.4, 9.6, fm)
+    };
+    var brow = { x: headW.x + fvx * (5.8 + 0.7 * fm) + uvx * (5.8 + 0.4 * fm), y: headW.y + fvy * (5.8 + 0.7 * fm) + uvy * (5.8 + 0.4 * fm) };
+    var snout = {
+      x: headW.x + fvx * (9.8 + snoutExtend) - uvx * (0.4 - 0.35 * fm),
+      y: headW.y + fvy * (9.8 + snoutExtend) - uvy * (0.4 - 0.35 * fm)
+    };
+    var chin = { x: headW.x + fvx * (4.2 + 0.6 * fm) - uvx * 5.8, y: headW.y + fvy * (4.2 + 0.6 * fm) - uvy * 5.8 };
     var throat = { x: (headW.x + chestW.x) * 0.5 + fvx * 2.2 - uvx * 3.0, y: (headW.y + chestW.y) * 0.5 + fvy * 2.2 - uvy * 3.0 };
 
     var coreGrad = bctx.createLinearGradient(crown.x, crown.y, hipBelly.x, hipBelly.y);
-    coreGrad.addColorStop(0, '#ffffff');
-    coreGrad.addColorStop(0.55, coreFill);
-    coreGrad.addColorStop(1, coreSoft);
+    if (fm <= 0.004) {
+      coreGrad.addColorStop(0, '#ffffff');
+      coreGrad.addColorStop(0.55, coreFill);
+      coreGrad.addColorStop(1, coreSoft);
+    } else if (fm >= 0.996) {
+      coreGrad.addColorStop(0, '#30161a');
+      coreGrad.addColorStop(0.48, coreFill);
+      coreGrad.addColorStop(1, coreSoft);
+    } else {
+      coreGrad.addColorStop(0, lerpRgb([255, 255, 255], [48, 22, 26], fm));
+      coreGrad.addColorStop(0.52, coreFill);
+      coreGrad.addColorStop(1, coreSoft);
+    }
 
     bctx.beginPath();
     bctx.moveTo(hipTail.x, hipTail.y);
     bctx.quadraticCurveTo(hipBack.x, hipBack.y, waistBack.x, waistBack.y);
     bctx.quadraticCurveTo(chestBack.x, chestBack.y, nape.x, nape.y);
     bctx.quadraticCurveTo(headW.x - fvx * 6.8 + uvx * 8.2, headW.y - fvy * 6.8 + uvy * 8.2, crown.x, crown.y);
-    // Agile forehead spirit tuft merged right into crown
     bctx.quadraticCurveTo(headW.x + fvx * 1.4 + uvx * 10.6, headW.y + fvy * 1.4 + uvy * 10.6, tuftTip.x, tuftTip.y);
     bctx.quadraticCurveTo(headW.x + fvx * 3.0 + uvx * 7.8, headW.y + fvy * 3.0 + uvy * 7.8, brow.x, brow.y);
-    // Tapered spirit snout -> chin -> throat -> belly -> hip
-    bctx.quadraticCurveTo(headW.x + fvx * 10.2 + uvx * 2.4, headW.y + fvy * 10.2 + uvy * 2.4, snout.x, snout.y);
-    bctx.quadraticCurveTo(headW.x + fvx * 9.0 - uvx * 4.5, headW.y + fvy * 9.0 - uvy * 4.5, chin.x, chin.y);
+    bctx.quadraticCurveTo(headW.x + fvx * (10.2 + snoutExtend) + uvx * 2.4, headW.y + fvy * (10.2 + snoutExtend) + uvy * 2.4, snout.x, snout.y);
+    bctx.quadraticCurveTo(headW.x + fvx * (9.0 + snoutExtend * 0.7) - uvx * 4.5, headW.y + fvy * (9.0 + snoutExtend * 0.7) - uvy * 4.5, chin.x, chin.y);
     bctx.quadraticCurveTo(throat.x, throat.y, chestBelly.x, chestBelly.y);
     bctx.quadraticCurveTo(waistBelly.x, waistBelly.y, hipBelly.x, hipBelly.y);
     bctx.quadraticCurveTo(hipW.x - fvx * 4.8 - bnx * 3.8, hipW.y - fvy * 4.8 - bny * 3.8, hipTail.x, hipTail.y);
@@ -2325,27 +2873,214 @@
     bctx.fillStyle = coreGrad;
     bctx.fill();
 
-    // Flowing Verlet tail & near limbs merged cleanly with ZERO outlines!
-    var spinning = player.attackActive && player.attackKind === 'spin';
-    if (!spinning) {
-      var tailGrad = bctx.createLinearGradient(sp.tail[0].x, sp.tail[0].y, sp.tail[sp.tail.length - 1].x, sp.tail[sp.tail.length - 1].y);
-      tailGrad.addColorStop(0, coreFill);
-      tailGrad.addColorStop(0.65, '#a1dcff');
-      tailGrad.addColorStop(1, '#59f4ef');
-      this._drawVerletChain(bctx, sp.tail, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
+    // Fire Form Torso Details: Warm ember rim, glowing molten furnace chest core, magma veins & billowing shoulder flame collar
+    if (fm > 0.02) {
+      bctx.save();
+      bctx.globalAlpha = fm;
+
+      // Subtle warm volcanic rim along dorsal spine & chest front
+      bctx.strokeStyle = 'rgba(255, 118, 28, 0.52)';
+      bctx.lineWidth = 1.15;
+      bctx.lineCap = 'round';
+      bctx.beginPath();
+      bctx.moveTo(hipBack.x, hipBack.y);
+      bctx.quadraticCurveTo(waistBack.x, waistBack.y, chestBack.x, chestBack.y);
+      bctx.moveTo(throat.x, throat.y);
+      bctx.quadraticCurveTo(chestBelly.x, chestBelly.y, waistBelly.x, waistBelly.y);
+      bctx.stroke();
+
+      // Incandescent molten furnace chest/shoulder core
+      var heartPulse = 1 + Math.sin(time * 7.2) * 0.10 + (player.flying ? 0.14 : 0);
+      var heartX = chestW.x + fvx * 0.8 - bnx * 0.6;
+      var heartY = chestW.y + fvy * 0.8 - bny * 0.6;
+      var heartR = 5.8 * heartPulse;
+      var heartGrad = bctx.createRadialGradient(heartX, heartY, 0.6, heartX, heartY, heartR);
+      heartGrad.addColorStop(0, '#fff7c8');
+      heartGrad.addColorStop(0.42, '#ff9420');
+      heartGrad.addColorStop(0.78, 'rgba(218, 48, 12, 0.65)');
+      heartGrad.addColorStop(1, 'rgba(180, 28, 8, 0)');
+      bctx.fillStyle = heartGrad;
+      bctx.beginPath();
+      bctx.arc(heartX, heartY, heartR, 0, Math.PI * 2);
+      bctx.fill();
+
+      // Glowing magma / ember crack veins coursing through chest, spine & hips
+      bctx.strokeStyle = 'rgba(255, 124, 24, 0.86)';
+      bctx.lineWidth = 1.5;
+      bctx.beginPath();
+      bctx.moveTo(throat.x - fvx * 0.8, throat.y - fvy * 0.8);
+      bctx.quadraticCurveTo(heartX, heartY, midSpineW.x + bnx * 0.8, midSpineW.y + bny * 0.8);
+      bctx.quadraticCurveTo(hipW.x + bnx * 1.4, hipW.y + bny * 1.4, hipTail.x, hipTail.y);
+      bctx.moveTo(heartX, heartY);
+      bctx.lineTo(chestBack.x - bnx * 1.4, chestBack.y - bny * 1.4);
+      bctx.moveTo(midSpineW.x + bnx * 0.8, midSpineW.y + bny * 0.8);
+      bctx.lineTo(waistBelly.x + bnx * 1.2, waistBelly.y + bny * 1.2);
+      bctx.stroke();
+
+      bctx.strokeStyle = 'rgba(255, 242, 178, 0.88)';
+      bctx.lineWidth = 0.72;
+      bctx.beginPath();
+      bctx.moveTo(heartX + fvx * 1.2, heartY + fvy * 1.2);
+      bctx.quadraticCurveTo(midSpineW.x + bnx * 0.7, midSpineW.y + bny * 0.7, hipW.x + bnx * 1.0, hipW.y + bny * 1.0);
+      bctx.stroke();
+
+      // Layered billowing shoulder/neck flame collar (flame mane fusing seamlessly into Flame Wings!)
+      var maneCount = this._lowEffects ? 3 : 5;
+      for (var mc = 0; mc < maneCount; mc++) {
+        var mu = maneCount > 1 ? mc / (maneCount - 1) : 0.5;
+        var mRootX = lerp(nape.x, chestBelly.x, mu * 0.82) - fvx * 1.0;
+        var mRootY = lerp(nape.y, chestBelly.y, mu * 0.82) - fvy * 1.0;
+        var mWave = Math.sin(time * 13.5 + mc * 1.4) * 2.1;
+        var mLen = (11.5 + Math.sin(mu * Math.PI) * 4.8) * fm;
+        var mSweepX = -fvx * mLen + bnx * ((0.55 - mu) * 7.5 + mWave);
+        var mSweepY = -fvy * mLen + bny * ((0.55 - mu) * 7.5 + mWave);
+        var mTipX = mRootX + mSweepX;
+        var mTipY = mRootY + mSweepY;
+        var mW = 2.6 - Math.abs(mu - 0.45) * 1.1;
+
+        var mGrad = bctx.createLinearGradient(mRootX, mRootY, mTipX, mTipY);
+        mGrad.addColorStop(0, '#2b1114');
+        mGrad.addColorStop(0.35, '#d6340e');
+        mGrad.addColorStop(0.75, '#ff9422');
+        mGrad.addColorStop(1, '#fff3b2');
+        bctx.fillStyle = mGrad;
+        bctx.beginPath();
+        bctx.moveTo(mRootX + bnx * mW, mRootY + bny * mW);
+        bctx.quadraticCurveTo((mRootX + mTipX) * 0.52 + bnx * (mW + 1.6), (mRootY + mTipY) * 0.52 + bny * (mW + 1.6), mTipX, mTipY);
+        bctx.quadraticCurveTo((mRootX + mTipX) * 0.55 - bnx * (mW * 0.6), (mRootY + mTipY) * 0.55 - bny * (mW * 0.6),
+          mRootX - bnx * mW, mRootY - bny * mW);
+        bctx.closePath();
+        bctx.fill();
+      }
+      bctx.restore();
     }
 
+    // Flowing Tail: pure Wind spirit tail (fm < 1) vs Multi-Tongued Phoenix Fire Tail (fm > 0)
+    var spinning = player.attackActive && player.attackKind === 'spin';
+    if (!spinning) {
+      if (fm < 0.995) {
+        bctx.save();
+        bctx.globalAlpha = 1 - fm;
+        var tailGrad = bctx.createLinearGradient(tailL[0].x, tailL[0].y, tailL[tailL.length - 1].x, tailL[tailL.length - 1].y);
+        tailGrad.addColorStop(0, coreFill);
+        tailGrad.addColorStop(0.65, '#a1dcff');
+        tailGrad.addColorStop(1, '#59f4ef');
+        this._drawVerletChain(bctx, tailL, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
+        bctx.restore();
+      }
+      if (fm > 0.005) {
+        drawFireTail(bctx, tailL, fm, time, this._lowEffects);
+      }
+    }
+
+    // Near Limbs + Magma Limb Filaments & Molten-Tipped Obsidian Claws
     this._drawSeamlessLimb(bctx, blRoot, blJoint, blPaw, 3.85, 2.55, 1.8, coreFill);
     this._drawSeamlessLimb(bctx, flRoot, flJoint, flPaw, 3.35, 2.2, 1.7, coreFill);
+    if (fm > 0.04) {
+      bctx.save();
+      bctx.globalAlpha = fm * 0.82;
+      bctx.strokeStyle = '#ff881e';
+      bctx.lineWidth = 1.05;
+      bctx.lineCap = 'round';
+      bctx.beginPath();
+      bctx.moveTo(lerp(blRoot.x, blJoint.x, 0.3), lerp(blRoot.y, blJoint.y, 0.3));
+      bctx.quadraticCurveTo(blJoint.x, blJoint.y, lerp(blJoint.x, blPaw.x, 0.65), lerp(blJoint.y, blPaw.y, 0.65));
+      bctx.moveTo(lerp(flRoot.x, flJoint.x, 0.3), lerp(flRoot.y, flJoint.y, 0.3));
+      bctx.quadraticCurveTo(flJoint.x, flJoint.y, lerp(flJoint.x, flPaw.x, 0.65), lerp(flJoint.y, flPaw.y, 0.65));
+      bctx.stroke();
+      bctx.restore();
 
-    // Near Ear (Verlet) merged over crown base
-    var earGrad = bctx.createLinearGradient(sp.earFront[0].x, sp.earFront[0].y, sp.earFront[sp.earFront.length - 1].x, sp.earFront[sp.earFront.length - 1].y);
-    earGrad.addColorStop(0, coreFill);
-    earGrad.addColorStop(0.7, '#d6f6ff');
-    earGrad.addColorStop(1, '#78d6ff');
-    this._drawVerletChain(bctx, sp.earFront, 3.6, 0.78, earGrad, null, 'rgba(116, 248, 244, 0.36)');
+      drawObsidianClaws(bctx, blJoint, blPaw, 1.8, fm, false);
+      drawObsidianClaws(bctx, flJoint, flPaw, 1.7, fm, false);
+    }
 
-    // Pass C: Expressive Glowing Eyes & Delicate Nose Tip (on top of unified silhouette)
+    // Living Crown Flame Mane between the horns (Fire Form)
+    if (fm > 0.02) {
+      bctx.save();
+      bctx.globalAlpha = fm;
+      var crownTongues = this._lowEffects ? 2 : 3;
+      for (var ct = 0; ct < crownTongues; ct++) {
+        var cFrac = crownTongues > 1 ? ct / (crownTongues - 1) : 0.5;
+        var cBaseX = headW.x + fvx * lerp(3.4, -2.2, cFrac) + uvx * lerp(7.2, 7.6, cFrac);
+        var cBaseY = headW.y + fvy * lerp(3.4, -2.2, cFrac) + uvy * lerp(7.2, 7.6, cFrac);
+        var cFlk = Math.sin(time * 16 + ct * 1.8) * 1.9;
+        var cReach = (10.5 + (1 - Math.abs(cFrac - 0.35)) * 4.5) * fm;
+        var cTipX = cBaseX - fvx * (cReach * 0.92) + uvx * (cReach * 0.72 + cFlk);
+        var cTipY = cBaseY - fvy * (cReach * 0.92) + uvy * (cReach * 0.72 + cFlk);
+        var cGrad = bctx.createLinearGradient(cBaseX, cBaseY, cTipX, cTipY);
+        cGrad.addColorStop(0, '#dc340e');
+        cGrad.addColorStop(0.55, '#ff9822');
+        cGrad.addColorStop(1, '#fff6c2');
+        bctx.fillStyle = cGrad;
+        bctx.beginPath();
+        bctx.moveTo(cBaseX + fvx * 2.0, cBaseY + fvy * 2.0);
+        bctx.quadraticCurveTo((cBaseX + cTipX) * 0.5 + uvx * 3.4, (cBaseY + cTipY) * 0.5 + uvy * 3.4, cTipX, cTipY);
+        bctx.quadraticCurveTo((cBaseX + cTipX) * 0.55 - uvx * 0.8, (cBaseY + cTipY) * 0.55 - uvy * 0.8,
+          cBaseX - fvx * 1.8, cBaseY - fvy * 1.8);
+        bctx.closePath();
+        bctx.fill();
+      }
+      bctx.restore();
+    }
+
+    // Near Ear: Wind long cyan ear vs Fire flickering split-tongue flame ear
+    if (fm < 0.995) {
+      bctx.save();
+      bctx.globalAlpha = 1 - fm;
+      var earGrad = bctx.createLinearGradient(earFrontL[0].x, earFrontL[0].y, earFrontL[earFrontL.length - 1].x, earFrontL[earFrontL.length - 1].y);
+      earGrad.addColorStop(0, coreFill);
+      earGrad.addColorStop(0.7, '#d6f6ff');
+      earGrad.addColorStop(1, '#78d6ff');
+      this._drawVerletChain(bctx, earFrontL, 3.6, 0.78, earGrad, null, 'rgba(116, 248, 244, 0.36)');
+      bctx.restore();
+    }
+    if (fm > 0.005) {
+      drawFireEar(bctx, earFrontL, 3.8, fm, time, false, this._lowEffects);
+    }
+
+    // Near Curved Obsidian Horn (sweeping back from forehead with incandescent golden-orange tip)
+    if (fm > 0.02) {
+      var nHornBase = { x: headW.x + fvx * 1.8 + uvx * 6.8, y: headW.y + fvy * 1.8 + uvy * 6.8 };
+      var nHornTip = {
+        x: headW.x - fvx * (13.2 * fm) + uvx * (16.4 * fm),
+        y: headW.y - fvy * (13.2 * fm) + uvy * (16.4 * fm)
+      };
+      var nHornCtrlUpper = { x: headW.x - fvx * (2.6 * fm) + uvx * (15.4 * fm), y: headW.y - fvy * (2.6 * fm) + uvy * (15.4 * fm) };
+      var nHornCtrlLower = { x: headW.x - fvx * (5.2 * fm) + uvx * (11.2 * fm), y: headW.y - fvy * (5.2 * fm) + uvy * (11.2 * fm) };
+      var nhGrad = bctx.createLinearGradient(nHornBase.x, nHornBase.y, nHornTip.x, nHornTip.y);
+      nhGrad.addColorStop(0, '#14090c');
+      nhGrad.addColorStop(0.38, '#381210');
+      nhGrad.addColorStop(0.68, '#d94812');
+      nhGrad.addColorStop(0.88, '#ffa428');
+      nhGrad.addColorStop(1, '#fff6c4');
+
+      bctx.save();
+      bctx.globalAlpha = fm;
+      bctx.fillStyle = nhGrad;
+      bctx.beginPath();
+      bctx.moveTo(nHornBase.x + fvx * 2.4, nHornBase.y + fvy * 2.4);
+      bctx.quadraticCurveTo(nHornCtrlUpper.x, nHornCtrlUpper.y, nHornTip.x, nHornTip.y);
+      bctx.quadraticCurveTo(nHornCtrlLower.x, nHornCtrlLower.y, nHornBase.x - fvx * 2.3 - uvx * 0.8, nHornBase.y - fvy * 2.3 - uvy * 0.8);
+      bctx.closePath();
+      bctx.fill();
+
+      // Glowing magma ring ridges etched into the obsidian horn base
+      bctx.strokeStyle = 'rgba(255, 138, 32, 0.78)';
+      bctx.lineWidth = 0.85;
+      bctx.lineCap = 'round';
+      for (var hr = 1; hr <= 2; hr++) {
+        var hrt = hr * 0.22;
+        var rxH = lerp(nHornBase.x, nHornTip.x, hrt) + uvx * (1.8 * hrt);
+        var ryH = lerp(nHornBase.y, nHornTip.y, hrt) + uvy * (1.8 * hrt);
+        bctx.beginPath();
+        bctx.moveTo(rxH + fvx * (1.6 - hr * 0.35) + uvx * 0.8, ryH + fvy * (1.6 - hr * 0.35) + uvy * 0.8);
+        bctx.lineTo(rxH - fvx * (1.4 - hr * 0.3) - uvx * 0.8, ryH - fvy * (1.4 - hr * 0.3) - uvy * 0.8);
+        bctx.stroke();
+      }
+      bctx.restore();
+    }
+
+    // Pass C: Facial Mask, Nose & Eyes (Wind round blue eye <-> Fire obsidian mask + slit golden-ember eye & light streak)
     var headAng = Math.atan2(fvy, fvx);
     var cross = fvx * uvy - fvy * uvx;
     var headMirrorY = cross > 0 ? -1 : 1;
@@ -2355,44 +3090,142 @@
     bctx.rotate(headAng);
     bctx.scale(1, headMirrorY);
 
-    // Subtle dark-cyan nose dot at snout tip
-    bctx.fillStyle = '#1d4163';
-    bctx.beginPath();
-    bctx.ellipse(9.1, -0.3, 1.15, 0.85, 0.18, 0, Math.PI * 2);
-    bctx.fill();
-
-    // Expressive eyes (tracking gaze / Bash / Charge + natural blinking)
     var eyeX = 3.0 + sp.lookX * 1.1;
     var eyeY = -1.8 + sp.lookY * 1.3;
     var blinkScale = sp.blinkClosed > 0 ? Math.max(0.12, 1 - Math.sin((sp.blinkClosed / 0.12) * Math.PI) * 0.92) : 1;
 
-    if (blinkScale <= 0.22) {
-      bctx.strokeStyle = '#123152';
-      bctx.lineWidth = 1.45;
+    if (fm < 0.995) {
+      bctx.save();
+      bctx.globalAlpha = 1 - fm;
+      // Subtle dark-cyan nose dot at snout tip
+      bctx.fillStyle = '#1d4163';
+      bctx.beginPath();
+      bctx.ellipse(9.1, -0.3, 1.15, 0.85, 0.18, 0, Math.PI * 2);
+      bctx.fill();
+
+      if (blinkScale <= 0.22) {
+        bctx.strokeStyle = '#123152';
+        bctx.lineWidth = 1.45;
+        bctx.lineCap = 'round';
+        bctx.beginPath();
+        bctx.moveTo(eyeX - 2.3, eyeY + 0.3);
+        bctx.quadraticCurveTo(eyeX, eyeY + 1.4, eyeX + 2.3, eyeY + 0.1);
+        bctx.stroke();
+      } else {
+        bctx.fillStyle = '#050c20';
+        bctx.beginPath();
+        bctx.ellipse(eyeX, eyeY, 2.85, 3.45 * blinkScale, -0.18, 0, Math.PI * 2);
+        bctx.fill();
+
+        bctx.fillStyle = player.bashing ? '#96fffc' : '#185681';
+        bctx.beginPath();
+        bctx.ellipse(eyeX + 0.2, eyeY + 1.05 * blinkScale, 1.35, 0.95 * blinkScale, 0, 0, Math.PI * 2);
+        bctx.fill();
+
+        bctx.fillStyle = '#ffffff';
+        bctx.beginPath();
+        bctx.arc(eyeX + 0.75, eyeY - 0.95 * blinkScale, 0.92, 0, Math.PI * 2);
+        bctx.fill();
+      }
+      bctx.restore();
+    }
+
+    if (fm > 0.005) {
+      bctx.save();
+      bctx.globalAlpha = fm;
+
+      // Angular dark obsidian/ash facial mask sweeping across brow, bridge of snout & sharp cheek crest
+      bctx.fillStyle = '#0c0508';
+      bctx.beginPath();
+      bctx.moveTo(9.8 + snoutExtend, -0.6);
+      bctx.quadraticCurveTo(6.2, -5.2, -3.6, -5.4);
+      bctx.lineTo(-6.2, -2.0);
+      bctx.quadraticCurveTo(-2.4, 2.4, 2.2, 2.6);
+      bctx.quadraticCurveTo(6.6, 1.6, 9.8 + snoutExtend, -0.6);
+      bctx.closePath();
+      bctx.fill();
+
+      // Warm ember brow & cheek mask filigree accent
+      bctx.strokeStyle = 'rgba(255, 126, 30, 0.85)';
+      bctx.lineWidth = 0.95;
       bctx.lineCap = 'round';
       bctx.beginPath();
-      bctx.moveTo(eyeX - 2.3, eyeY + 0.3);
-      bctx.quadraticCurveTo(eyeX, eyeY + 1.4, eyeX + 2.3, eyeY + 0.1);
+      bctx.moveTo(7.4, -2.4);
+      bctx.quadraticCurveTo(3.2, -4.8, -2.8, -4.6);
+      bctx.moveTo(4.2, 1.9);
+      bctx.quadraticCurveTo(0.2, 2.1, -3.8, -0.2);
       bctx.stroke();
-    } else {
-      bctx.fillStyle = '#050c20';
+
+      // Glowing ember nose tip
+      bctx.fillStyle = '#ff9828';
       bctx.beginPath();
-      bctx.ellipse(eyeX, eyeY, 2.85, 3.45 * blinkScale, -0.18, 0, Math.PI * 2);
+      bctx.ellipse(9.6 + snoutExtend, -0.45, 1.25, 0.85, 0.16, 0, Math.PI * 2);
       bctx.fill();
 
-      bctx.fillStyle = player.bashing ? '#96fffc' : '#185681';
-      bctx.beginPath();
-      bctx.ellipse(eyeX + 0.2, eyeY + 1.05 * blinkScale, 1.35, 0.95 * blinkScale, 0, 0, Math.PI * 2);
-      bctx.fill();
+      // Narrowed, razor-sharp golden-ember fire eyes + trailing ember light streak from outer corner
+      var fEyeX = eyeX + 0.35;
+      var fEyeY = eyeY - 0.15;
+      var streakWave = Math.sin(time * 15) * 0.65;
+      var streakLen = 8.2 + clamp(Math.hypot(player.vx, player.vy) / 90, 0, 4.5);
 
-      bctx.fillStyle = '#ffffff';
+      // Trailing ember light ribbon sweeping backward from outer eye corner
+      var stGrad = bctx.createLinearGradient(fEyeX - 1.6, fEyeY - 0.4, fEyeX - 1.6 - streakLen, fEyeY - 2.6 + streakWave);
+      stGrad.addColorStop(0, 'rgba(255, 242, 168, 0.95)');
+      stGrad.addColorStop(0.45, 'rgba(255, 138, 28, 0.82)');
+      stGrad.addColorStop(1, 'rgba(255, 58, 14, 0)');
+      bctx.strokeStyle = stGrad;
+      bctx.lineWidth = 1.65;
       bctx.beginPath();
-      bctx.arc(eyeX + 0.75, eyeY - 0.95 * blinkScale, 0.92, 0, Math.PI * 2);
-      bctx.fill();
+      bctx.moveTo(fEyeX - 1.5, fEyeY - 0.35);
+      bctx.quadraticCurveTo(fEyeX - 1.5 - streakLen * 0.48, fEyeY - 1.9 - streakWave * 0.4,
+        fEyeX - 1.5 - streakLen, fEyeY - 2.6 + streakWave);
+      bctx.stroke();
+
+      if (blinkScale <= 0.22) {
+        bctx.strokeStyle = '#ffb838';
+        bctx.lineWidth = 1.4;
+        bctx.beginPath();
+        bctx.moveTo(fEyeX - 2.7, fEyeY - 0.5);
+        bctx.quadraticCurveTo(fEyeX, fEyeY + 0.7, fEyeX + 2.5, fEyeY + 0.2);
+        bctx.stroke();
+      } else {
+        var slitH = 1.75 * blinkScale;
+        // Outer fiery amber-crimson eye glow
+        bctx.fillStyle = '#ff6e14';
+        bctx.beginPath();
+        bctx.moveTo(fEyeX - 3.3, fEyeY - 0.85);
+        bctx.quadraticCurveTo(fEyeX - 0.2, fEyeY - slitH * 1.38, fEyeX + 2.9, fEyeY + 0.45);
+        bctx.quadraticCurveTo(fEyeX + 0.1, fEyeY + slitH * 1.18, fEyeX - 3.3, fEyeY - 0.85);
+        bctx.closePath();
+        bctx.fill();
+
+        // Bright molten gold iris
+        bctx.fillStyle = '#ffa41f';
+        bctx.beginPath();
+        bctx.moveTo(fEyeX - 2.7, fEyeY - 0.7);
+        bctx.quadraticCurveTo(fEyeX - 0.1, fEyeY - slitH * 1.05, fEyeX + 2.5, fEyeY + 0.38);
+        bctx.quadraticCurveTo(fEyeX + 0.1, fEyeY + slitH * 0.90, fEyeX - 2.7, fEyeY - 0.7);
+        bctx.closePath();
+        bctx.fill();
+
+        // Searing #FFF2A8 incandescent slit core
+        bctx.fillStyle = '#fff2a8';
+        bctx.beginPath();
+        bctx.moveTo(fEyeX - 2.1, fEyeY - 0.52);
+        bctx.quadraticCurveTo(fEyeX, fEyeY - slitH * 0.68, fEyeX + 2.0, fEyeY + 0.28);
+        bctx.quadraticCurveTo(fEyeX, fEyeY + slitH * 0.55, fEyeX - 2.1, fEyeY - 0.52);
+        bctx.closePath();
+        bctx.fill();
+      }
+      bctx.restore();
     }
     bctx.restore();
 
-    // --- 3. Composite Offscreen Buffer onto Main Canvas (1 soft unified outer rim glow + crisp silhouette) ---
+    // --- 3. Composite Procedural Flame Wings (behind spirit when in 'fire' mode) & Offscreen Buffer ---
+    if (sp.wingOpen > 0.01) {
+      drawFlameWings(ctx, wingAnchorX, wingAnchorY, sp, player, this._realTime, this._lowEffects);
+    }
+
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = highEnergy ? 0.24 : 0.16;
@@ -2410,7 +3243,7 @@
       ctx.restore();
     }
     ctx.drawImage(this._spiritBuf, bufCx - 64, bufCy - 64, 128, 128);
-    if (spinning) drawSpinThornTail(ctx, sp, player);
+    if (spinning) drawSpinThornTail(ctx, sp, player, this._lowEffects);
 
     if (player.chargeSource && player.chargeTime >= 0.09) drawCharge(ctx, player, this._lowEffects);
     if (player.attackActive) drawWindCut(ctx, player, this._lowEffects);
@@ -2501,8 +3334,52 @@
     ctx.fill();
   }
 
-  // Reuse both sides of the stroke. Each sample follows a slightly older blade angle.
-  var strokePoints = new Float32Array(21 * 4);
+  // Reuse pre-allocated typed arrays for all left-click luminous arcs & spin tail (zero allocations).
+  var LS_STEPS = 22;
+  var lsSpineX = new Float32Array(LS_STEPS + 1);
+  var lsSpineY = new Float32Array(LS_STEPS + 1);
+  var lsNormX = new Float32Array(LS_STEPS + 1);
+  var lsNormY = new Float32Array(LS_STEPS + 1);
+  var lsEnv = new Float32Array(LS_STEPS + 1);
+
+  var SPIN_STEPS = 32;
+  var spinSpineX = new Float32Array(SPIN_STEPS + 1);
+  var spinSpineY = new Float32Array(SPIN_STEPS + 1);
+  var spinNormX = new Float32Array(SPIN_STEPS + 1);
+  var spinNormY = new Float32Array(SPIN_STEPS + 1);
+  var spinEnv = new Float32Array(SPIN_STEPS + 1);
+
+  function fillLuminousBand(ctx, steps, spX, spY, nX, nY, envArr, outOff, inOff, thin) {
+    var i, e;
+    ctx.beginPath();
+    for (i = 0; i <= steps; i++) {
+      e = envArr[i] * thin;
+      var ox = spX[i] + nX[i] * outOff * e;
+      var oy = spY[i] + nY[i] * outOff * e;
+      if (i === 0) ctx.moveTo(ox, oy);
+      else ctx.lineTo(ox, oy);
+    }
+    for (i = steps; i >= 0; i--) {
+      e = envArr[i] * thin;
+      ctx.lineTo(spX[i] - nX[i] * inOff * e, spY[i] - nY[i] * inOff * e);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function strokeLuminousFiber(ctx, startIdx, endIdx, spX, spY, nX, nY, envArr, radOff, thin) {
+    var i, e;
+    ctx.beginPath();
+    for (i = startIdx; i <= endIdx; i++) {
+      e = envArr[i] * thin;
+      var x = spX[i] + nX[i] * radOff * e;
+      var y = spY[i] + nY[i] * radOff * e;
+      if (i === startIdx) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
   function sweepAngle(p, time) {
     var k = p.attackKind;
     if (k === 'spin') return time * 24;
@@ -2513,130 +3390,220 @@
     return k === 'combo2' ? -angle : angle;
   }
 
-  function sweepLayer(ctx, p, age, offset, radius, width, trail, layer) {
-    if (age <= 0) return;
-    var style = window.Game.Config.attackStyle;
-    var count = layer ? 12 : 20;
-    var span = Math.min(age, trail);
-    var strength = Math.min(1, age / 0.043);
-    for (var i = 0; i <= count; i++) {
-      var u = i / count;
-      var a = sweepAngle(p, age - span * (1 - u)) + offset;
-      var r = radius * (0.74 + 0.26 * strength - 0.32 * (1 - u) * (1 - u)) +
-        (layer ? 4 * Math.sin(6 * u + age * 25 + layer) : 0);
-      var half = width * strength * u * Math.sqrt(1 - u) * 2.35;
-      var x = Math.cos(a), y = Math.sin(a);
-      var j = i * 4;
-      strokePoints[j] = x * (r + half * 0.35);
-      strokePoints[j + 1] = y * (r + half * 0.35);
-      strokePoints[j + 2] = x * (r - half);
-      strokePoints[j + 3] = y * (r - half);
-    }
+  // Procedural animated multi-layered Flame Wings fused into obsidian-ember shoulder crests
+  function drawFlameWings(ctx, anchorX, anchorY, sp, p, time, lowEffects) {
+    var open = sp.wingOpen || 0;
+    if (open <= 0.01) return;
+    var flap = Math.sin(sp.wingPhase || 0);
+    var dir = sp.flipX >= 0 ? 1 : -1;
+    var flying = !!p.flying;
+    var plumeCount = lowEffects ? 3 : 5;
+
+    ctx.save();
+    ctx.translate(anchorX, anchorY);
+    ctx.scale(dir, 1);
+
+    // Sculpted obsidian-magma shoulder wing crest anchoring the wings organically into the shoulder mane
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, open * 1.6);
+    ctx.fillStyle = '#1b0c10';
     ctx.beginPath();
-    ctx.moveTo(strokePoints[0], strokePoints[1]);
-    for (i = 4; i <= count * 4; i += 4) ctx.lineTo(strokePoints[i], strokePoints[i + 1]);
-    for (i = count * 4; i >= 0; i -= 4) ctx.lineTo(strokePoints[i + 2], strokePoints[i + 3]);
+    ctx.moveTo(1.5, -4.5);
+    ctx.quadraticCurveTo(-5.8, -6.5, -8.5, -1.8);
+    ctx.quadraticCurveTo(-5.2, 2.2, 0.5, 1.4);
     ctx.closePath();
-    if (!layer) {
-      ctx.strokeStyle = style.outline;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-    }
-    ctx.fillStyle = layer ? style.edge : style.core;
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 134, 30, 0.88)';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Draw far wing first (dimmer, angled back-up), then near wing (brighter, sweeping wide)
+    for (var side = 0; side < 2; side++) {
+      var isFar = side === 0;
+      var baseX = isFar ? 1 : -3.5;
+      var baseY = isFar ? -3 : -1.2;
+      var sideScale = isFar ? 0.84 : 1.0;
+      var sideAlpha = isFar ? 0.62 : 0.92;
+      var sweepDir = isFar ? -0.45 : -1.0;
+
+      // Incandescent molten wing socket glow
+      ctx.globalAlpha = sideAlpha * 0.52 * open;
+      ctx.fillStyle = '#FFB238';
+      ctx.beginPath();
+      ctx.arc(baseX - 1.5, baseY - 0.5, isFar ? 3.4 : 4.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (var i = 0; i < plumeCount; i++) {
+        var frac = plumeCount > 1 ? i / (plumeCount - 1) : 0.5;
+        var flutter = Math.sin(time * (flying ? 20 : 9) + i * 1.45 + side * 2.1);
+        var spreadAng = lerp(-1.15, 0.32, frac) * (0.45 + 0.55 * open) +
+          (flying ? flap * (0.42 - 0.18 * frac) : flutter * 0.06);
+        var length = (22 + 30 * open) * (1.08 - 0.34 * frac) * sideScale + flutter * 2.8;
+        var width = (5.2 + 4.8 * open) * (1.05 - 0.28 * frac) * sideScale;
+
+        var tipX = baseX + sweepDir * Math.cos(spreadAng) * length;
+        var tipY = baseY + Math.sin(spreadAng) * length - (flying ? 6 : 2);
+        var ctrlX = (baseX + tipX) * 0.5 + sweepDir * 5;
+        var ctrlY = (baseY + tipY) * 0.5 - width * 1.35 + flutter * 2.0;
+        var nx = -(tipY - baseY);
+        var ny = tipX - baseX;
+        var nl = Math.hypot(nx, ny) || 1;
+        nx /= nl;
+        ny /= nl;
+
+        // Outer crimson-orange flame plume
+        ctx.globalAlpha = sideAlpha * 0.34;
+        ctx.fillStyle = 'rgba(255, 62, 16, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.quadraticCurveTo(ctrlX + nx * width * 0.95, ctrlY + ny * width * 0.95, tipX, tipY);
+        ctx.quadraticCurveTo(ctrlX - nx * width * 0.65, ctrlY - ny * width * 0.65, baseX, baseY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Mid bright orange-gold flame feather
+        ctx.globalAlpha = sideAlpha * 0.56;
+        ctx.fillStyle = '#FF8A2B';
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.quadraticCurveTo(ctrlX + nx * width * 0.55, ctrlY + ny * width * 0.55,
+          lerp(baseX, tipX, 0.88), lerp(baseY, tipY, 0.88));
+        ctx.quadraticCurveTo(ctrlX - nx * width * 0.36, ctrlY - ny * width * 0.36, baseX, baseY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Inner white-gold molten feather quill
+        ctx.globalAlpha = sideAlpha * 0.78;
+        ctx.fillStyle = '#FFF6D6';
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.quadraticCurveTo(ctrlX + nx * width * 0.22, ctrlY + ny * width * 0.22,
+          lerp(baseX, tipX, 0.68), lerp(baseY, tipY, 0.68));
+        ctx.quadraticCurveTo(ctrlX - nx * width * 0.14, ctrlY - ny * width * 0.14, baseX, baseY);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
-  // Outward orbital thorny tail band drawn cleanly OUTSIDE the spinning spirit body.
-  var coilPoints = new Float32Array(66);
-  function drawSpinThornTail(ctx, sp, p) {
+  // Outward orbital luminous thorny tail band drawn cleanly OUTSIDE the spinning spirit body (zero dark outline).
+  function drawSpinThornTail(ctx, sp, p, lowEffects) {
     var style = window.Game.Config.attackStyle;
+    var isFire = p.element === 'fire';
+    var rScale = isFire ? 1.16 : 1.0;
     var age = Math.max(0, p.attackTimer - p.attackStartup);
     var duration = Math.max(0.01, p.attackDuration - p.attackStartup);
     var uAge = clamp(age / duration, 0, 1);
-    var fade = 1 - Math.pow(uAge, 3.2);
+    var fade = 1 - Math.pow(uAge, 3.0);
     var entry = Math.min(1, age / 0.028);
+    if (fade <= 0.01) return;
     var dir = p.attackDir;
     var cx = p.x + p.w * 0.5;
     var cy = p.y + p.h * 0.5;
     var headAng = (sp.wheelTurn || 0) * 1.12;
     var arcSpan = 4.65;
+    var i, u, angle, r, px, py, rx, ry, rl;
+
+    // Single-pass orbital spine & outward normal computation
+    for (i = 0; i <= SPIN_STEPS; i++) {
+      u = i / SPIN_STEPS;
+      angle = headAng - (1 - u) * arcSpan;
+      r = (35 + 11 * Math.sin(u * Math.PI * 0.85) + 2.2 * Math.sin(u * 9 + headAng)) * (0.86 + 0.14 * entry) * rScale;
+      px = cx + dir * Math.cos(angle) * r;
+      py = cy + Math.sin(angle) * r;
+      rx = px - cx;
+      ry = py - cy;
+      rl = Math.hypot(rx, ry) || 1;
+      spinSpineX[i] = px;
+      spinSpineY[i] = py;
+      spinNormX[i] = rx / rl;
+      spinNormY[i] = ry / rl;
+      spinEnv[i] = Math.pow(Math.sin(u * Math.PI), 0.72) * entry;
+    }
+
     ctx.save();
-    ctx.globalAlpha = fade;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Compute smooth outward orbital spine (r = 35..46px, strictly outside character torso)
-    for (var i = 0; i <= 32; i++) {
-      var u = i / 32; // 0 = trailing tail tip, 1 = leading whip head
-      var angle = headAng - (1 - u) * arcSpan;
-      var r = (35 + 11 * Math.sin(u * Math.PI * 0.85) + 2.2 * Math.sin(u * 9 + headAng)) * (0.86 + 0.14 * entry);
-      coilPoints[i * 2] = cx + dir * Math.cos(angle) * r;
-      coilPoints[i * 2 + 1] = cy + Math.sin(angle) * r;
-    }
+    // 1. Outer misty energy aura (element-driven: turquoise for wind, crimson-orange for fire)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = style.auraOuter;
+    ctx.globalAlpha = fade;
+    fillLuminousBand(ctx, SPIN_STEPS, spinSpineX, spinSpineY, spinNormX, spinNormY, spinEnv, 8.5, 13.5, fade);
+    ctx.fillStyle = style.auraInner;
+    ctx.globalAlpha = fade;
+    fillLuminousBand(ctx, SPIN_STEPS, spinSpineX, spinSpineY, spinNormX, spinNormY, spinEnv, 4.5, 9.2, fade);
+    ctx.restore();
 
-    // Build tapered thorny-tail ribbon polygon along the outer orbit
-    ctx.beginPath();
-    var side, k;
-    for (side = 1; side >= -1; side -= 2) {
-      for (k = 0; k <= 32; k++) {
-        var idx = side === 1 ? k : 32 - k;
-        var u = idx / 32;
-        var px = coilPoints[idx * 2], py = coilPoints[idx * 2 + 1];
-        var rx = px - cx, ry = py - cy;
-        var rl = Math.hypot(rx, ry) || 1;
-        var half = (4.6 * Math.pow(Math.sin(u * Math.PI), 0.65) + 0.6) * fade;
-        var ox = px + (rx / rl) * half * side;
-        var oy = py + (ry / rl) * half * side;
-        if (side === 1 && k === 0) ctx.moveTo(ox, oy);
-        else ctx.lineTo(ox, oy);
-      }
-    }
-    ctx.closePath();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = style.outline;
-    ctx.stroke();
+    // 2. Soft melting tail belt
     ctx.fillStyle = style.edge;
-    ctx.fill();
+    ctx.globalAlpha = fade * 0.62;
+    fillLuminousBand(ctx, SPIN_STEPS, spinSpineX, spinSpineY, spinNormX, spinNormY, spinEnv, 3.0, 6.8, fade);
 
-    // Crisp bright white inner tail core
-    ctx.beginPath();
-    for (k = 2; k <= 30; k++) {
-      if (k === 2) ctx.moveTo(coilPoints[k * 2], coilPoints[k * 2 + 1]);
-      else ctx.lineTo(coilPoints[k * 2], coilPoints[k * 2 + 1]);
+    // 3. Blazing inner core
+    ctx.fillStyle = style.core;
+    ctx.globalAlpha = fade * 0.96;
+    fillLuminousBand(ctx, SPIN_STEPS, spinSpineX, spinSpineY, spinNormX, spinNormY, spinEnv, 1.5, 3.4, fade);
+
+    // 4. Silky rotational motion fibers along the thorny tail belt
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var fCount = lowEffects ? 2 : 4;
+    for (var f = 0; f < fCount; f++) {
+      var ft = fCount > 1 ? f / (fCount - 1) : 0.5;
+      var rOff = lerp(4.2, -7.2, ft);
+      ctx.strokeStyle = f % 2 === 0 ? style.core : style.fiberTint;
+      ctx.lineWidth = Math.max(0.7, (f % 2 === 0 ? 1.75 : 1.15) * fade);
+      ctx.globalAlpha = fade * (f % 2 === 0 ? 0.68 : 0.48);
+      strokeLuminousFiber(ctx, 2, SPIN_STEPS - 1, spinSpineX, spinSpineY, spinNormX, spinNormY, spinEnv, rOff, fade);
     }
-    ctx.lineWidth = 2.6 * fade;
-    ctx.strokeStyle = style.core;
-    ctx.stroke();
+    ctx.restore();
 
-    // Outward-pointing razor thorns around the exterior of the spinning tail belt
-    ctx.lineJoin = 'bevel';
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = style.outline;
-    for (var t = 4; t <= 30; t += 2) {
-      var uT = t / 32;
-      var env = Math.sin(uT * Math.PI);
-      if (env < 0.2) continue;
-      var j = t * 2;
-      var px = coilPoints[j], py = coilPoints[j + 1];
-      var rx = px - cx, ry = py - cy;
-      var rl = Math.hypot(rx, ry) || 1;
-      var nx = rx / rl, ny = ry / rl;
-      // Tangent pointing backward along the tail so thorns sweep aerodynamically against the spin
-      var tx = coilPoints[j - 2] - coilPoints[j + 2];
-      var ty = coilPoints[j - 1] - coilPoints[j + 3];
+    // 5. Outward-pointing glowing razor thorns (zero dark outline)
+    var thornStep = lowEffects ? 4 : 2;
+    for (var t = 4; t <= SPIN_STEPS - 2; t += thornStep) {
+      var env = spinEnv[t];
+      if (env < 0.22) continue;
+      px = spinSpineX[t];
+      py = spinSpineY[t];
+      var nx = spinNormX[t], ny = spinNormY[t];
+      var tx = spinSpineX[t - 1] - spinSpineX[t + 1];
+      var ty = spinSpineY[t - 1] - spinSpineY[t + 1];
       var tl = Math.hypot(tx, ty) || 1;
       tx /= tl;
       ty /= tl;
-      var thornLen = (t % 4 ? 14.5 : 10.0) * env * entry;
-      var tipX = px + nx * thornLen + tx * 4.5 * env;
-      var tipY = py + ny * thornLen + ty * 4.5 * env;
+      var thornLen = (t % 4 ? 15.5 : 10.8) * env * rScale;
+      var tipX = px + nx * thornLen + tx * 4.8 * env;
+      var tipY = py + ny * thornLen + ty * 4.8 * env;
+      var bx1 = spinSpineX[t - 1], by1 = spinSpineY[t - 1];
+      var bx2 = spinSpineX[t + 1], by2 = spinSpineY[t + 1];
+
+      // Luminous thorn halo (lighter)
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = fade * 0.48;
+      ctx.fillStyle = style.auraInner;
       ctx.beginPath();
-      ctx.moveTo(coilPoints[j - 2], coilPoints[j - 1]);
-      ctx.lineTo(tipX, tipY);
-      ctx.lineTo(coilPoints[j + 2], coilPoints[j + 3]);
+      ctx.moveTo(bx1 - nx * 1.5, by1 - ny * 1.5);
+      ctx.lineTo(tipX + nx * 3.5 + tx * 1.2, tipY + ny * 3.5 + ty * 1.2);
+      ctx.lineTo(bx2 - nx * 1.5, by2 - ny * 1.5);
       ctx.closePath();
-      ctx.fillStyle = t % 4 ? style.core : '#a8f7f1';
-      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+
+      // Razor thorn spine
+      ctx.globalAlpha = fade * 0.96;
+      ctx.fillStyle = t % 4 ? style.core : style.sparkTint;
+      ctx.beginPath();
+      ctx.moveTo(bx1, by1);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(bx2, by2);
+      ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
@@ -2647,11 +3614,15 @@
     var time = p.chargeTime;
     var power = p.chargeProgress();
     var style = window.Game.Config.attackStyle;
+    var isFire = p.element === 'fire';
+    var outerGlow = isFire ? 'rgba(255, 68, 18, 0.9)' : 'rgba(75, 225, 240, 0.9)';
+    var innerGlow = isFire ? 'rgba(255, 168, 48, 0.95)' : 'rgba(150, 245, 255, 0.95)';
+    var ringAccent = isFire ? 'rgba(255, 148, 42, 0.95)' : 'rgba(110, 240, 255, 0.95)';
     ctx.save();
     ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
     ctx.scale(p.facing, 1);
     if (heavy) {
-      // Spiraling inward white & turquoise energy fibers + motes focusing into a glowing core
+      // Spiraling inward energy fibers + motes focusing into a glowing core
       var coreX = -3;
       var coreY = -1;
       var streamCount = lowEffects ? 4 : 8;
@@ -2659,17 +3630,17 @@
       var rate = 2.0 + 1.35 * power;
       ctx.lineCap = 'round';
 
-      // Soft glowing white-turquoise energy core (lighter blend, zero shadowBlur)
+      // Soft glowing energy core (lighter blend, zero shadowBlur)
       var coreR = lerp(16, 10, power) + (p.chargeReady ? Math.sin(time * 24) * 1.5 : 0);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.16 + 0.24 * power;
-      ctx.fillStyle = 'rgba(75, 225, 240, 0.9)';
+      ctx.fillStyle = outerGlow;
       ctx.beginPath();
       ctx.arc(coreX, coreY, coreR * 1.9, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 0.22 + 0.34 * power;
-      ctx.fillStyle = 'rgba(150, 245, 255, 0.95)';
+      ctx.fillStyle = innerGlow;
       ctx.beginPath();
       ctx.arc(coreX, coreY, coreR * 1.15, 0, Math.PI * 2);
       ctx.fill();
@@ -2680,17 +3651,17 @@
       ctx.fill();
       ctx.restore();
 
-      // Contracting turquoise-white swirl arc as charge fills
+      // Contracting swirl arc as charge fills
       if (!p.chargeReady) {
         ctx.globalAlpha = 0.28 + 0.52 * power;
-        ctx.strokeStyle = 'rgba(150, 245, 255, 0.9)';
+        ctx.strokeStyle = innerGlow;
         ctx.lineWidth = 1.2 + 0.9 * power;
         ctx.beginPath();
         ctx.arc(coreX, coreY, lerp(31, 13, power), time * 6.5, time * 6.5 + Math.PI * 1.45);
         ctx.stroke();
       }
 
-      // Curving inward white & turquoise energy fibers spiraling into the chest core
+      // Curving inward energy fibers spiraling into the chest core
       for (var h = 0; h < streamCount; h++) {
         var hu = (time * rate + h / streamCount) % 1;
         var inv = 1 - hu;
@@ -2710,7 +3681,7 @@
         var sAlpha = envS * (0.40 + 0.56 * power);
 
         ctx.globalAlpha = sAlpha * 0.82;
-        ctx.strokeStyle = h % 2 ? 'rgba(120, 238, 250, 0.95)' : '#DCF8FF';
+        ctx.strokeStyle = h % 2 ? ringAccent : style.edge;
         ctx.lineWidth = (1.7 + 1.3 * power) * envS;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
@@ -2726,54 +3697,106 @@
         ctx.stroke();
       }
 
-      // Luminous inward-sucked white & turquoise motes
+      // Luminous inward-sucked motes
       for (var m = 0; m < moteCount; m++) {
         var mu = (time * (2.5 + 0.85 * power + 0.45 * (m % 3)) + m * 0.37) % 1;
         var mInv = 1 - mu;
         var mDist = 58 * mInv * mInv + 5;
         var mAng = m * 2.39996 + time * 2.2 + mInv * 0.85;
         ctx.globalAlpha = Math.sin(Math.PI * mu) * (0.45 + 0.52 * power);
-        ctx.fillStyle = m % 3 === 0 ? '#7ef3ff' : style.core;
+        ctx.fillStyle = m % 3 === 0 ? style.sparkTint : style.core;
         ctx.beginPath();
         ctx.arc(coreX + Math.cos(mAng) * mDist, coreY + Math.sin(mAng) * mDist,
           (1.0 + (m % 3) * 0.45) * (0.55 + 0.45 * power), 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
-      ctx.strokeStyle = style.edge;
-      ctx.lineWidth = p.chargeReady ? 1.7 : 1;
-      for (var i = 0; i < 5; i++) {
-        var u = (time * 3 + i / 5) % 1;
-        ctx.save();
-        ctx.globalAlpha = Math.sin(Math.PI * u) * power * 0.85;
-        ctx.scale(1, 0.52);
-        ctx.rotate(time * 9 + i * 1.257);
-        ctx.translate(34, 0);
-        ctx.rotate(1.57);
+      // Swirling cyclonic wind/fire vortex around the spirit (left-click spin charge)
+      var vortexCount = lowEffects ? 4 : 7;
+      var vMoteCount = lowEffects ? 4 : 9;
+      var spinSpeed = 5.5 + 7.5 * power;
+      ctx.lineCap = 'round';
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.scale(1, 0.62);
+      ctx.globalAlpha = 0.16 + 0.24 * power;
+      ctx.strokeStyle = outerGlow;
+      ctx.lineWidth = 4.5 + 3.0 * power;
+      ctx.beginPath();
+      ctx.arc(0, 0, lerp(36, 26, power), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.24 + 0.34 * power;
+      ctx.strokeStyle = innerGlow;
+      ctx.lineWidth = 2.0 + 1.4 * power;
+      ctx.beginPath();
+      ctx.arc(0, 0, lerp(32, 23, power), time * spinSpeed, time * spinSpeed + Math.PI * 1.4);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var v = 0; v < vortexCount; v++) {
+        var vu = (time * (2.2 + 1.6 * power) + v / vortexCount) % 1;
+        var vEnv = Math.sin(Math.PI * vu);
+        var orbitR = lerp(42, 24, power * 0.65 + vu * 0.35) + (v % 3 - 1) * 4;
+        var vAng = time * spinSpeed + v * (Math.PI * 2 / vortexCount);
+        var arcLen = 0.85 + 0.75 * power;
+        var aStart = vAng - arcLen;
+        var aMid = vAng - arcLen * 0.45;
+        var sxV = Math.cos(aStart) * orbitR;
+        var syV = Math.sin(aStart) * orbitR * 0.62;
+        var mxV = Math.cos(aMid) * (orbitR * 1.06);
+        var myV = Math.sin(aMid) * (orbitR * 1.06) * 0.62;
+        var exV = Math.cos(vAng) * (orbitR * 0.92);
+        var eyV = Math.sin(vAng) * (orbitR * 0.92) * 0.62;
+
+        ctx.globalAlpha = vEnv * (0.35 + 0.55 * power);
+        ctx.strokeStyle = v % 2 ? ringAccent : style.edge;
+        ctx.lineWidth = (1.6 + 1.3 * power) * vEnv;
         ctx.beginPath();
-        ctx.moveTo(-16, 4);
-        ctx.quadraticCurveTo(0, -3, 11, 0);
+        ctx.moveTo(sxV, syV);
+        ctx.quadraticCurveTo(mxV, myV, exV, eyV);
         ctx.stroke();
-        windShard(ctx, 6, 0, 11, 1, 1.25);
-        ctx.restore();
+
+        ctx.globalAlpha = vEnv * (0.48 + 0.48 * power);
+        ctx.strokeStyle = style.core;
+        ctx.lineWidth = Math.max(0.65, (0.8 + 0.6 * power) * vEnv);
+        ctx.beginPath();
+        ctx.moveTo(mxV, myV);
+        ctx.lineTo(exV, eyV);
+        ctx.stroke();
       }
+
+      for (var vm = 0; vm < vMoteCount; vm++) {
+        var vmu = (time * (2.4 + 1.2 * power) + vm * 0.31) % 1;
+        var vmInv = 1 - vmu;
+        var vmR = 46 * vmInv + 14;
+        var vmA = time * (spinSpeed * 1.15) + vm * 2.39996;
+        ctx.globalAlpha = Math.sin(Math.PI * vmu) * (0.42 + 0.52 * power);
+        ctx.fillStyle = vm % 3 === 0 ? style.sparkTint : style.core;
+        ctx.beginPath();
+        ctx.arc(Math.cos(vmA) * vmR, Math.sin(vmA) * vmR * 0.64,
+          (0.95 + (vm % 3) * 0.42) * (0.55 + 0.45 * power), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
     if (p.chargeReady) {
       var readyAge = Math.max(0, time - (heavy ? 0.4 : 0.64));
       var rxC = heavy ? -3 : 0;
       var ryC = heavy ? -1 : 0;
-      // Single crisp white flash + thin expanding turquoise-white ring when primed
       if (readyAge < 0.25) {
         var rt = readyAge / 0.25;
         var ease = 1 - Math.pow(1 - rt, 3);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        if (heavy && readyAge < 0.11) {
+        if (readyAge < 0.11) {
           var fProg = 1 - readyAge / 0.11;
-          ctx.globalAlpha = fProg * 0.88;
+          ctx.globalAlpha = fProg * (heavy ? 0.88 : 0.78);
           ctx.fillStyle = style.core;
           ctx.beginPath();
-          ctx.arc(rxC, ryC, 24 * fProg + 6, 0, Math.PI * 2);
+          ctx.arc(rxC, ryC, (heavy ? 24 : 20) * fProg + 6, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = (1 - rt) * 0.96;
@@ -2783,40 +3806,37 @@
         ctx.arc(rxC, ryC, 12 + ease * 46, 0, Math.PI * 2);
         ctx.stroke();
         ctx.globalAlpha = (1 - rt) * 0.78;
-        ctx.strokeStyle = 'rgba(110, 240, 255, 0.95)';
+        ctx.strokeStyle = ringAccent;
         ctx.lineWidth = (1 - rt) * 2.2;
         ctx.beginPath();
         ctx.arc(rxC, ryC, 9 + ease * 36, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
-      // Pulsing luminous ready aura around the spirit while held primed
       var pulse = Math.sin(readyAge * 15);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.48 + 0.22 * pulse;
       ctx.strokeStyle = style.core;
-      ctx.lineWidth = heavy ? 1.65 : 1.35;
+      ctx.lineWidth = heavy ? 1.65 : 1.5;
       ctx.beginPath();
       ctx.arc(rxC, ryC, 22 + pulse * 2.2, 0, Math.PI * 2);
       ctx.stroke();
-      if (heavy) {
-        ctx.globalAlpha = 0.34 - 0.12 * pulse;
-        ctx.strokeStyle = 'rgba(110, 240, 255, 0.95)';
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        ctx.arc(rxC, ryC, 27 - pulse * 1.6, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      ctx.globalAlpha = 0.34 - 0.12 * pulse;
+      ctx.strokeStyle = ringAccent;
+      ctx.lineWidth = heavy ? 2.1 : 1.85;
+      ctx.beginPath();
+      ctx.arc(rxC, ryC, 27 - pulse * 1.6, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
 
-      ctx.translate(rxC, heavy ? ryC : -26);
+      ctx.translate(rxC, heavy ? ryC : -24);
       var flash = 1 + 2.3 * Math.max(0, 1 - readyAge / 0.13);
       ctx.scale(flash, flash);
-      ctx.globalAlpha = heavy ? Math.max(0.6, 1 - readyAge * 2.0) : 1;
+      ctx.globalAlpha = heavy ? Math.max(0.6, 1 - readyAge * 2.0) : Math.max(0.55, 1 - readyAge * 1.8);
       for (var j = 0; j < 4; j++) {
         ctx.rotate(Math.PI / 2);
-        windShard(ctx, -2, 0, heavy ? 13 : 10, 0, heavy ? 1.85 : 2);
+        windShard(ctx, -2, 0, heavy ? 13 : 11, 0, heavy ? 1.85 : 1.7);
       }
     }
     ctx.restore();
@@ -2886,6 +3906,10 @@
     var angSpan = endAng - startAng; // negative
     var i, frac, ang, ca, sa, lx, ly, x3, y3, z3, persp;
 
+    ctx.save();
+    if (p.attackAimY < 0) ctx.rotate(-Math.PI * 0.5);
+    else if (p.attackAimY > 0) ctx.rotate(Math.PI * 0.5);
+
     // 1. Release detonation flash + tilted 3D shockwave ring (age < 0.08s)
     if (age < 0.08) {
       var bt = age / 0.08;
@@ -2896,7 +3920,7 @@
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = bInv * bInv * 0.85;
-      ctx.fillStyle = 'rgba(110, 240, 255, 0.85)';
+      ctx.fillStyle = style.auraInner;
       ctx.beginPath();
       ctx.arc(0, -4, 18 + bEase * 18, 0, Math.PI * 2);
       ctx.fill();
@@ -2922,7 +3946,7 @@
       for (i = 1; i <= GS_STEPS; i++) ctx.lineTo(gsShockX[i], gsShockY[i]);
       ctx.closePath();
       ctx.globalAlpha = bInv * 0.55;
-      ctx.strokeStyle = 'rgba(90, 232, 248, 0.95)';
+      ctx.strokeStyle = style.fiberTint;
       ctx.lineWidth = Math.max(1.2, 5.2 * bInv);
       ctx.stroke();
       ctx.globalAlpha = bInv * 0.94;
@@ -2969,33 +3993,33 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // 3. Outer misty turquoise-cyan energy aura (lighter blend, zero dark outline, zero shadowBlur)
+    // 3. Outer misty energy aura (element-driven: turquoise for wind, crimson-orange for fire)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = 'rgba(75, 225, 240, 0.22)';
+    ctx.fillStyle = style.auraOuter;
     ctx.globalAlpha = fade;
     fillGreatBand(ctx, 11.5, 36.0, thin);
 
-    ctx.fillStyle = 'rgba(150, 245, 255, 0.30)';
+    ctx.fillStyle = style.auraInner;
     ctx.globalAlpha = fade;
     fillGreatBand(ctx, 5.2, 27.5, thin);
     ctx.restore();
 
     // 4. Soft translucent inner fade skirt melting cleanly into the hollow space around the spirit
-    ctx.fillStyle = '#DCF8FF';
+    ctx.fillStyle = style.edge;
     ctx.globalAlpha = fade * 0.28;
     fillGreatBand(ctx, 1.8, 33.0, thin);
 
-    ctx.fillStyle = '#DCF8FF';
+    ctx.fillStyle = style.edge;
     ctx.globalAlpha = fade * 0.68;
     fillGreatBand(ctx, 1.0, 24.5, thin);
 
-    // 5. Voluminous pure blazing white core crescent body (#FFFFFF)
+    // 5. Voluminous pure blazing core crescent body
     ctx.fillStyle = style.core;
     ctx.globalAlpha = fade * 0.96;
     fillGreatBand(ctx, 0.4, 16.5, thin);
 
-    // Extra hot white leading highlight right along the outer crescent lip
+    // Extra hot leading highlight right along the outer crescent lip
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = style.core;
@@ -3013,14 +4037,14 @@
       var trim = Math.floor((f % 3) + u * 3);
       var sIdx = Math.min(GS_STEPS - 4, trim);
       var eIdx = Math.max(sIdx + 2, GS_STEPS - Math.floor(((f + 1) % 3) + u * 2));
-      ctx.strokeStyle = f % 2 === 0 ? style.core : 'rgba(155, 246, 255, 0.92)';
+      ctx.strokeStyle = f % 2 === 0 ? style.core : style.fiberTint;
       ctx.lineWidth = Math.max(0.65, (f % 3 === 0 ? 2.0 : 1.15) * thin);
       ctx.globalAlpha = fade * (f % 2 === 0 ? 0.68 : 0.48);
       strokeGreatFiber(ctx, sIdx, eIdx, radOff, thin);
     }
     ctx.restore();
 
-    // 7. Delicate dissolving turquoise-white sparks & fine wind streaks peeling off the arc
+    // 7. Delicate dissolving sparks & fine streaks peeling off the arc
     var sparkStep = lowEffects ? 7 : 4;
     for (i = 2; i <= GS_STEPS - 2; i += sparkStep) {
       var run = clamp((u - (i % 3) * 0.04) * 1.65, 0, 1);
@@ -3032,7 +4056,7 @@
       ctx.rotate(Math.atan2(gsNormX[i], -gsNormY[i]));
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = fade * (1 - run * 0.5) * 0.85;
-      ctx.fillStyle = i % 2 ? style.core : '#8af4ff';
+      ctx.fillStyle = i % 2 ? style.core : style.sparkTint;
       var sl = (16 + (i % 4) * 6) * pS * (1 - run * 0.45);
       var sw = 1.2 * thin * pS;
       ctx.beginPath();
@@ -3045,75 +4069,199 @@
       ctx.restore();
     }
     ctx.restore();
+    ctx.restore();
   }
 
-  function flatSlashLayer(ctx, p, age, rx, ry, width, trail, layer) {
-    if (age <= 0) return;
+  // Luminous white-turquoise energy slash helper for all compact left-click attacks (zero dark outline, zero alloc).
+  function drawLuminousSlash(ctx, p, age, duration, lowEffects) {
+    var k = p.attackKind;
     var style = window.Game.Config.attackStyle;
-    var count = layer ? 12 : 20;
-    var span = Math.min(age, trail);
-    var strength = Math.min(1, age / 0.04);
-    for (var i = 0; i <= count; i++) {
-      var u = i / count;
-      var a = sweepAngle(p, age - span * (1 - u));
-      var grow = 0.78 + 0.22 * strength - 0.24 * (1 - u) * (1 - u);
-      var wobble = layer ? 2.5 * Math.sin(6 * u + age * 26 + layer) : 0;
-      var ca = Math.cos(a), sa = Math.sin(a);
-      var cx = ca * (rx * grow + wobble);
-      var cy = sa * (ry * grow + wobble * 0.4);
-      // True perpendicular normal in undistorted 1:1 space
-      var nx = ca * ry, ny = sa * rx;
-      var nl = Math.hypot(nx, ny) || 1;
-      nx /= nl;
-      ny /= nl;
-      var half = width * strength * u * Math.sqrt(1 - u) * 2.25;
-      var j = i * 4;
-      strokePoints[j] = cx + nx * half * 0.35;
-      strokePoints[j + 1] = cy + ny * half * 0.35;
-      strokePoints[j + 2] = cx - nx * half;
-      strokePoints[j + 3] = cy - ny * half;
+    var u = clamp(age / duration, 0, 1);
+    var open = clamp(age / 0.028, 0, 1);
+    var snap = 1 - Math.pow(1 - open, 3);
+    var fade = Math.max(0, 1 - Math.pow(u, 2.35));
+    var thin = Math.pow(Math.max(0, 1 - u), 1.15);
+    if (fade <= 0.01) return;
+
+    var isFinisher = k === 'combo3';
+    var isVertical = k === 'uppercut' || k === 'pogo';
+    var rx = isFinisher ? 74 : isVertical ? 54 : k === 'combo2' ? 62 : 60;
+    var ry = isFinisher ? 32 : isVertical ? 30 : k === 'combo2' ? 25 : 24;
+    rx *= (0.84 + 0.16 * snap);
+    ry *= (0.84 + 0.16 * snap);
+    var wScale = isFinisher ? 1.18 : isVertical ? 0.88 : 0.86;
+    var ox = isFinisher ? 10 : isVertical ? 4 : 8;
+    var oy = isFinisher ? -4 : k === 'combo2' ? -2 : k === 'air' ? 2 : 0;
+
+    ctx.save();
+    if (k === 'uppercut') ctx.rotate(-Math.PI * 0.5);
+    else if (k === 'pogo') ctx.rotate(Math.PI * 0.5);
+    else if (k === 'combo2') ctx.rotate(-0.22);
+    else if (k === 'combo1') ctx.rotate(0.16);
+    else if (k === 'air') ctx.rotate(0.14);
+
+    // Compute arc spine & outward normals in one pass into pre-allocated ls* buffers
+    var span = Math.min(age, duration * (isFinisher ? 0.68 : 0.64));
+    var tailT = Math.max(0, age - span);
+    var i, frac, a, ca, sa, lx, ly, z3, persp, tx, ty, tl;
+    for (i = 0; i <= LS_STEPS; i++) {
+      frac = i / LS_STEPS;
+      if (isFinisher) {
+        // Slightly 3D-tilted finisher crescent sweeping broadly around front
+        a = lerp(-1.62, 1.48, frac);
+        ca = Math.cos(a);
+        sa = Math.sin(a);
+        lx = rx * ca;
+        ly = ry * sa;
+        z3 = -lx * 0.22 - ly * 0.45;
+        persp = GS_FOCAL / (GS_FOCAL + z3);
+        lsSpineX[i] = (ox + lx - ly * 0.10) * persp;
+        lsSpineY[i] = (oy + ly - lx * 0.12) * persp;
+        lsEnv[i] = Math.pow(Math.sin(Math.PI * frac), 1.15) * (0.85 + 0.26 * (ca > 0 ? ca : 0)) * persp;
+      } else {
+        // Fast whipping arc from trailing tail to advancing blade head
+        var tSample = tailT + span * frac;
+        var uu = Math.min(1, tSample / (duration * 0.62));
+        var rawA = -1.24 + 2.48 * uu * (2 - uu);
+        a = (k === 'combo2' || k === 'uppercut') ? -rawA : rawA;
+        var grow = 0.80 + 0.20 * snap - 0.18 * (1 - frac) * (1 - frac);
+        ca = Math.cos(a);
+        sa = Math.sin(a);
+        lsSpineX[i] = ox + ca * rx * grow;
+        lsSpineY[i] = oy + sa * ry * grow;
+        lsEnv[i] = Math.pow(frac, 0.72) * Math.sqrt(Math.max(0, 1 - frac)) * 2.15;
+      }
     }
-    ctx.beginPath();
-    ctx.moveTo(strokePoints[0], strokePoints[1]);
-    for (i = 4; i <= count * 4; i += 4) ctx.lineTo(strokePoints[i], strokePoints[i + 1]);
-    for (i = count * 4; i >= 0; i -= 4) ctx.lineTo(strokePoints[i + 2], strokePoints[i + 3]);
-    ctx.closePath();
-    if (!layer) {
-      ctx.strokeStyle = style.outline;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
+    var flipNorm = (k === 'combo2' || k === 'uppercut') ? -1 : 1;
+    for (i = 0; i <= LS_STEPS; i++) {
+      var prev = i > 0 ? i - 1 : 0;
+      var next = i < LS_STEPS ? i + 1 : LS_STEPS;
+      tx = lsSpineX[next] - lsSpineX[prev];
+      ty = lsSpineY[next] - lsSpineY[prev];
+      tl = Math.hypot(tx, ty) || 1;
+      lsNormX[i] = (ty / tl) * flipNorm;
+      lsNormY[i] = (-tx / tl) * flipNorm;
     }
-    ctx.fillStyle = layer ? style.edge : style.core;
-    ctx.fill();
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 1. Outer misty energy halo (element-driven: turquoise for wind, crimson-orange for fire)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = style.auraOuter;
+    ctx.globalAlpha = fade;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 6.8 * wScale, 22.0 * wScale, thin);
+    ctx.fillStyle = style.auraInner;
+    ctx.globalAlpha = fade;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 3.2 * wScale, 16.5 * wScale, thin);
+    ctx.restore();
+
+    // 2. Soft melting inner skirt
+    ctx.fillStyle = style.edge;
+    ctx.globalAlpha = fade * 0.28;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 1.2 * wScale, 20.0 * wScale, thin);
+    ctx.fillStyle = style.edge;
+    ctx.globalAlpha = fade * 0.68;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 0.8 * wScale, 14.2 * wScale, thin);
+
+    // 3. Razor-sharp pure blazing core + hot leading lip
+    ctx.fillStyle = style.core;
+    ctx.globalAlpha = fade * 0.96;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 0.4 * wScale, 9.2 * wScale, thin);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = style.core;
+    ctx.globalAlpha = fade * (isFinisher ? 0.56 : 0.44);
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 1.0 * wScale, 4.2 * wScale, thin);
+
+    // 4. Silky parallel brushstroke / motion fibers flowing along the arc
+    var fiberCount = lowEffects ? 3 : isFinisher ? 5 : 4;
+    for (var f = 0; f < fiberCount; f++) {
+      var ft = fiberCount > 1 ? f / (fiberCount - 1) : 0.5;
+      var radOff = lerp(3.4, -15.5, ft) * wScale + Math.sin(f * 2.1 + u * 5) * 0.9;
+      var sIdx = Math.min(LS_STEPS - 4, (f % 3) + Math.floor(u * 2));
+      var eIdx = Math.max(sIdx + 2, LS_STEPS - ((f + 1) % 2));
+      ctx.strokeStyle = f % 2 === 0 ? style.core : style.fiberTint;
+      ctx.lineWidth = Math.max(0.6, (f % 2 === 0 ? 1.65 : 1.05) * thin);
+      ctx.globalAlpha = fade * (f % 2 === 0 ? 0.68 : 0.48);
+      strokeLuminousFiber(ctx, sIdx, eIdx, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, radOff, thin);
+    }
+
+    // 5. Fine sparks peeling off the tip and arc
+    var sparkCount = lowEffects ? 3 : isFinisher ? 8 : 5;
+    for (var s = 0; s < sparkCount; s++) {
+      var idx = Math.min(LS_STEPS - 1, Math.max(2, Math.floor(((s + 1) / (sparkCount + 1)) * LS_STEPS)));
+      var run = clamp((u - (s % 3) * 0.04) * 1.75, 0, 1);
+      var sx = lsSpineX[idx] + lsNormX[idx] * (3 + 13 * run);
+      var sy = lsSpineY[idx] + lsNormY[idx] * (3 + 13 * run);
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(Math.atan2(lsNormX[idx], -lsNormY[idx]) * flipNorm);
+      ctx.globalAlpha = fade * (1 - run * 0.45) * 0.88;
+      ctx.fillStyle = s % 2 ? style.core : style.sparkTint;
+      var sl = (isFinisher ? 18 : 13) * (1 - run * 0.42) + (s % 3) * 4;
+      var sw = (isFinisher ? 1.35 : 1.05) * thin;
+      ctx.beginPath();
+      ctx.moveTo(-sl * 0.35, 0);
+      ctx.lineTo(0, -sw);
+      ctx.lineTo(sl * 0.65, 0);
+      ctx.lineTo(0, sw);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.restore();
   }
 
-  function spinVortexArc(ctx, radius, startAng, arcLen, maxWidth, outline) {
+  // Luminous white-turquoise outer vortex crescent for spin (zero dark outline, zero alloc).
+  function drawSpinLuminousArc(ctx, radius, startAng, arcLen, maxWidth, fade, lowEffects) {
     var style = window.Game.Config.attackStyle;
-    var steps = 16;
-    for (var i = 0; i <= steps; i++) {
-      var u = i / steps;
-      var a = startAng - arcLen * (1 - u);
-      var r = radius + Math.sin(u * Math.PI) * 2.5;
-      var half = maxWidth * u * Math.sqrt(1 - u) * 2.15;
-      var ca = Math.cos(a), sa = Math.sin(a);
-      var j = i * 4;
-      strokePoints[j] = ca * (r + half * 0.35);
-      strokePoints[j + 1] = sa * (r + half * 0.35);
-      strokePoints[j + 2] = ca * (r - half);
-      strokePoints[j + 3] = sa * (r - half);
+    var i, u, a, r, ca, sa;
+    for (i = 0; i <= LS_STEPS; i++) {
+      u = i / LS_STEPS;
+      a = startAng - arcLen * (1 - u);
+      r = radius + Math.sin(u * Math.PI) * 2.5;
+      ca = Math.cos(a);
+      sa = Math.sin(a);
+      lsSpineX[i] = ca * r;
+      lsSpineY[i] = sa * r;
+      lsNormX[i] = ca;
+      lsNormY[i] = sa;
+      lsEnv[i] = u * Math.sqrt(Math.max(0, 1 - u)) * 2.35 * (maxWidth / 7.2);
     }
-    ctx.beginPath();
-    ctx.moveTo(strokePoints[0], strokePoints[1]);
-    for (i = 4; i <= steps * 4; i += 4) ctx.lineTo(strokePoints[i], strokePoints[i + 1]);
-    for (i = steps * 4; i >= 0; i -= 4) ctx.lineTo(strokePoints[i + 2], strokePoints[i + 3]);
-    ctx.closePath();
-    if (outline) {
-      ctx.strokeStyle = style.outline;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = style.auraOuter;
+    ctx.globalAlpha = fade;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 5.2, 10.5, fade);
+    ctx.fillStyle = style.auraInner;
+    ctx.globalAlpha = fade;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 2.8, 7.6, fade);
+    ctx.restore();
+
+    ctx.fillStyle = style.edge;
+    ctx.globalAlpha = fade * 0.62;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 1.6, 5.4, fade);
+
+    ctx.fillStyle = style.core;
+    ctx.globalAlpha = fade * 0.96;
+    fillLuminousBand(ctx, LS_STEPS, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 0.8, 2.8, fade);
+
+    if (!lowEffects) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = style.fiberTint;
+      ctx.lineWidth = Math.max(0.7, 1.2 * fade);
+      ctx.globalAlpha = fade * 0.65;
+      strokeLuminousFiber(ctx, 2, LS_STEPS - 1, lsSpineX, lsSpineY, lsNormX, lsNormY, lsEnv, 2.2, fade);
+      ctx.restore();
     }
-    ctx.fillStyle = outline ? style.core : style.edge;
-    ctx.fill();
   }
 
   function drawWindCut(ctx, p, lowEffects) {
@@ -3125,8 +4273,9 @@
     ctx.save();
     ctx.translate(p.x + p.w * 0.5, p.y + p.h * 0.5);
     ctx.scale(p.attackDir, 1);
+    if (p.element === 'fire') ctx.scale(1.20, 1.20);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.lineJoin = 'bevel';
+    ctx.lineJoin = 'round';
     if (age < 0) {
       ctx.restore();
       return;
@@ -3139,123 +4288,127 @@
       return;
     }
     if (k === 'dashStrike') {
-      var tip = 126 * Math.min(1, age / 0.045);
+      // High-speed luminous energy lance + parallel speed fibers (zero dark outline)
+      var tip = 128 * Math.min(1, age / 0.04);
+      var tailX = -42 + 86 * u;
+      var halfH = 12.5 * fade;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = fade;
-      ctx.fillStyle = style.edge;
-      ctx.strokeStyle = style.outline;
-      ctx.lineWidth = 2;
+      ctx.fillStyle = style.auraOuter;
       ctx.beginPath();
-      ctx.moveTo(-36 + 95 * u, -12 * fade); ctx.lineTo(tip, 0);
-      ctx.lineTo(-26 + 95 * u, 9 * fade); ctx.lineTo(tip * 0.55, 0);
-      ctx.closePath(); ctx.stroke(); ctx.fill();
-      windShard(ctx, tip - 145 * fade, 0, 145 * fade, 0, 5);
-      windShard(ctx, -65 + 98 * u, 16, 152 * fade, -9, 1.2);
-      windShard(ctx, -50 + 80 * u, -22, 165 * fade, 16, 1.5);
+      ctx.moveTo(tailX - 16, -halfH * 1.9);
+      ctx.lineTo(tip + 10, 0);
+      ctx.lineTo(tailX - 16, halfH * 1.9);
+      ctx.lineTo(tailX + 26, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = style.auraInner;
+      ctx.beginPath();
+      ctx.moveTo(tailX - 6, -halfH * 1.25);
+      ctx.lineTo(tip + 5, 0);
+      ctx.lineTo(tailX - 6, halfH * 1.25);
+      ctx.lineTo(tailX + 22, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Soft lance body
+      ctx.globalAlpha = fade * 0.78;
+      ctx.fillStyle = style.edge;
+      ctx.beginPath();
+      ctx.moveTo(tailX, -halfH * 0.85);
+      ctx.lineTo(tip, 0);
+      ctx.lineTo(tailX, halfH * 0.85);
+      ctx.lineTo(tailX + 28, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Blazing inner energy lance core
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = style.core;
+      ctx.beginPath();
+      ctx.moveTo(tailX + 8, -halfH * 0.38);
+      ctx.lineTo(tip, 0);
+      ctx.lineTo(tailX + 8, halfH * 0.38);
+      ctx.lineTo(tailX + 32, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Parallel luminous speed-lines streaming alongside the lance
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      var lineCount = lowEffects ? 3 : 6;
+      for (var dl = 0; dl < lineCount; dl++) {
+        var fracL = lineCount > 1 ? dl / (lineCount - 1) - 0.5 : 0;
+        var lyD = fracL * 34;
+        var lxStart = tailX - 24 + (dl % 3) * 14 + u * 26;
+        var lxEnd = tip - 10 - Math.abs(fracL) * 44;
+        if (lxEnd <= lxStart) continue;
+        ctx.strokeStyle = dl % 2 === 0 ? style.core : style.fiberTint;
+        ctx.lineWidth = Math.max(0.7, (dl % 2 === 0 ? 1.8 : 1.15) * fade);
+        ctx.globalAlpha = fade * (0.72 - Math.abs(fracL) * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(lxStart, lyD);
+        ctx.lineTo(lxEnd, lyD * 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
       ctx.restore();
       return;
     }
 
     if (spin) {
       var baseSpin = age * 40;
-      // Sharp outer wind-vortex bands wrapping cleanly along the 38-50px outward thorny tail orbit
-      for (var arm = 0; arm < 3; arm++) {
-        var headAng = baseSpin + arm * 2.094;
-        var arcRadius = 40 + (arm % 2) * 6 + Math.sin(baseSpin * 0.5 + arm) * 2;
-        ctx.globalAlpha = fade * 0.74;
-        spinVortexArc(ctx, arcRadius + 4.5, headAng - 0.14, 1.85, 5.4 * fade, false);
-        ctx.globalAlpha = fade * 0.94;
-        spinVortexArc(ctx, arcRadius, headAng, 1.60, 7.2 * fade, true);
+      var armCount = lowEffects ? 2 : 3;
+      // Luminous outer vortex arcs hugging the 40-48px thorny tail orbit
+      for (var arm = 0; arm < armCount; arm++) {
+        var headAng = baseSpin + arm * (Math.PI * 2 / armCount);
+        var arcRadius = 41 + (arm % 2) * 6 + Math.sin(baseSpin * 0.5 + arm) * 2;
+        drawSpinLuminousArc(ctx, arcRadius, headAng, 1.72, 7.2, fade, lowEffects);
       }
-      // Forward-rush slipstream wind shards streaming behind the outward thorny cyclone
-      for (var s = 0; s < 6; s++) {
+      // Forward-rush luminous slipstream streaks trailing behind the cyclone
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var slipCount = lowEffects ? 3 : 6;
+      for (var s = 0; s < slipCount; s++) {
         var slip = (u * 1.9 + s * 0.19) % 1;
-        var sy = (s - 2.5) * 11.5;
-        ctx.globalAlpha = Math.sin(slip * Math.PI) * fade * 0.88;
-        windShard(ctx, -18 - slip * 54, sy, 28 + (s % 3) * 10, sy * -0.06, 2.0 * fade);
+        var sy = (s - (slipCount - 1) * 0.5) * 12;
+        var sLen = 28 + (s % 3) * 10;
+        ctx.globalAlpha = Math.sin(slip * Math.PI) * fade * 0.85;
+        ctx.fillStyle = s % 2 ? style.core : style.sparkTint;
+        ctx.beginPath();
+        ctx.moveTo(-18 - slip * 54, sy);
+        ctx.lineTo(-18 - slip * 54 + sLen * 0.3, sy - 1.7 * fade);
+        ctx.lineTo(-18 - slip * 54 + sLen, sy);
+        ctx.lineTo(-18 - slip * 54 + sLen * 0.3, sy + 1.1 * fade);
+        ctx.closePath();
+        ctx.fill();
       }
+      ctx.restore();
       ctx.restore();
       return;
     }
 
-    var flat = k === 'combo1' || k === 'combo2' || k === 'combo3' || k === 'air';
-    if (flat) {
-      var isFinisher = k === 'combo3';
-      ctx.rotate(k === 'combo2' ? -0.15 : isFinisher ? 0.04 : k === 'air' ? 0.13 : 0.08);
-      var rx = isFinisher ? 78 : 62;
-      var ry = isFinisher ? 33 : 23;
-      var fWidth = isFinisher ? 14.2 : 10.5;
-      var fTrail = duration * (isFinisher ? 0.64 : 0.60);
-      for (var fl = 2; fl >= 1; fl--) {
-        ctx.globalAlpha = fade * (0.86 - fl * 0.15);
-        flatSlashLayer(ctx, p, age - 0.013 * fl, rx * (fl === 2 ? 1.07 : 0.90), ry * (fl === 2 ? 1.06 : 0.88),
-          fWidth * (fl === 1 ? 0.46 : 0.22) * fade, fTrail, fl);
-      }
-      ctx.globalAlpha = fade;
-      flatSlashLayer(ctx, p, age, rx, ry, fWidth * fade, fTrail, 0);
-      // Extra sharp gleaming tip flash on combo3 finisher
-      if (isFinisher) {
-        var tipA = sweepAngle(p, age);
-        var tipX = Math.cos(tipA) * rx;
-        var tipY = Math.sin(tipA) * ry;
-        ctx.save();
-        ctx.translate(tipX, tipY);
-        ctx.rotate(Math.atan2(Math.cos(tipA) * ry, -Math.sin(tipA) * rx) * 0.15);
-        ctx.globalAlpha = fade;
-        windShard(ctx, -8, 0, 34 * fade, 0, 2.8 * fade);
-        ctx.restore();
-      }
-      var streakCount = isFinisher ? 8 : 5;
-      for (var streak = 0; streak < streakCount; streak++) {
-        var run = clamp((u - streak * 0.038) * 1.9, 0, 1);
-        ctx.globalAlpha = fade * (1 - run * 0.42);
-        var spreadY = (streak - (streakCount - 1) * 0.5) * (isFinisher ? 7.5 : 8.5);
-        windShard(ctx, 10 + run * (rx * (isFinisher ? 0.82 : 0.65)), spreadY,
-          (1 - run) * (isFinisher ? 40 : 34) + (isFinisher ? 14 : 12),
-          k === 'combo2' ? -2.5 : 2.5, (isFinisher ? 1.95 : 1.55) * fade);
-      }
-      ctx.restore();
-      return;
-    }
-
-    var reach = 61;
-    var width = 14;
-    var trail = duration * 0.62;
-    for (var layer = 2; layer >= 1; layer--) {
-      ctx.globalAlpha = fade * (0.92 - layer * 0.14);
-      sweepLayer(ctx, p, age - 0.014 * layer, 0, reach * (layer === 2 ? 1.07 : 1 - layer * 0.12),
-        width * (layer === 1 ? 0.36 : 0.13) * fade, trail, layer);
-    }
-    ctx.globalAlpha = fade;
-    sweepLayer(ctx, p, age, 0, reach, width * fade, trail, 0);
-
-    // Fixed budget, analytic trajectories. No per-particle allocation or persistent emitters.
-    ctx.fillStyle = style.edge;
-    ctx.beginPath();
-    var total = 10;
-    for (var i = 0; i < total; i++) {
-      var birth = i / total * duration * 0.69;
-      var life = (age - birth) / (duration * 0.39);
-      if (life <= 0 || life >= 1) continue;
-      var angle = sweepAngle(p, birth);
-      var drift = life * (k === 'uppercut' ? -1 : 1);
-      var dist = reach * (0.7 + (i % 5) * 0.053 + life * 0.32);
-      var x = Math.cos(angle + drift) * dist, y = Math.sin(angle + drift) * dist;
-      var len = (1 - life) * (i % 3 ? 0.09 : 0.31);
-      var tx = Math.cos(angle + drift - len * Math.sign(drift)) * (dist - 4);
-      var ty = Math.sin(angle + drift - len * Math.sign(drift)) * (dist - 4);
-      ctx.moveTo(x, y);
-      ctx.lineTo(tx, ty);
-      ctx.lineTo(tx + 2 * Math.cos(angle + drift), ty + 2 * Math.sin(angle + drift));
-    }
-    ctx.globalAlpha = fade;
-    ctx.fill();
+    // All compact left-click slashes (combo1, combo2, combo3, air, uppercut, pogo)
+    drawLuminousSlash(ctx, p, age, duration, lowEffects);
     ctx.restore();
   }
 
   Renderer.prototype._updateVisualState = function (state, dt) {
     var player = state.player;
     var anim = this._anim;
+    var isFire = player.element === 'fire';
     var i, j;
+
+    // Smoothly blend global Fire Visual Theme (0 = cool Wind cavern, 1 = smoldering Fire cavern)
+    var targetFireTheme = isFire ? 1 : 0;
+    this._themeFireBlend += (targetFireTheme - this._themeFireBlend) * (1 - Math.exp(-5.2 * dt));
+    if (this._themeFireBlend < 0.002) this._themeFireBlend = 0;
+    if (this._themeFireBlend > 0.998) this._themeFireBlend = 1;
 
     if (USE_PROCEDURAL_SPIRIT) {
       this._updateProceduralSpirit(state, dt);
@@ -3546,7 +4699,9 @@
             size: 1.1 + Math.random() * 1.3,
             life: 0,
             dur: 0.26 + Math.random() * 0.2,
-            color: fr > 0.5 ? 'rgba(205, 236, 248, 0.78)' : 'rgba(120, 255, 240, 0.88)'
+            color: isFire
+              ? (fr > 0.5 ? 'rgba(255, 224, 162, 0.82)' : 'rgba(255, 134, 32, 0.90)')
+              : (fr > 0.5 ? 'rgba(205, 236, 248, 0.78)' : 'rgba(120, 255, 240, 0.88)')
           });
         }
       }
@@ -4018,7 +5173,7 @@
     if (!state.lowEffects && player.onGround && Math.abs(player.vx) > 250 && Math.random() < dt * 16) {
       this._ambientDust.push({
         x: pcx, y: pby - 2, vx: -player.vx * 0.18, vy: -35 - Math.random() * 40,
-        size: 3, life: 0, dur: 0.52, color: '#9ddfa7', leaf: true
+        size: 3, life: 0, dur: 0.52, color: isFire ? '#ff9838' : '#9ddfa7', leaf: !isFire
       });
     }
 
@@ -4075,7 +5230,7 @@
         size: 1.6 + Math.random() * 1.8,
         life: 0,
         dur: 0.25 + Math.random() * 0.18,
-        color: 'rgba(110, 255, 245, 0.72)'
+        color: isFire ? 'rgba(255, 146, 36, 0.82)' : 'rgba(110, 255, 245, 0.72)'
       });
     }
 
@@ -4136,18 +5291,22 @@
     this._buildPlatformCache(state.level.platforms);
     this._updateVisualState(state, dt);
 
-    // 1. 4-Biome smoothly crossfading atmospheric sky/cavern palette
+    // 1. 4-Biome smoothly crossfading atmospheric sky/cavern palette + Fire Theme shift
     var bw = this._biomeWeights;
-    function mix4(c0, c1, c2, c3) {
-      var r = Math.round(c0[0] * bw[0] + c1[0] * bw[1] + c2[0] * bw[2] + c3[0] * bw[3]);
-      var g = Math.round(c0[1] * bw[0] + c1[1] * bw[1] + c2[1] * bw[2] + c3[1] * bw[3]);
-      var b = Math.round(c0[2] * bw[0] + c1[2] * bw[1] + c2[2] * bw[2] + c3[2] * bw[3]);
-      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    var fb = this._themeFireBlend || 0;
+    function mix4WithFire(c0, c1, c2, c3, fCol, fWeight) {
+      var r = c0[0] * bw[0] + c1[0] * bw[1] + c2[0] * bw[2] + c3[0] * bw[3];
+      var g = c0[1] * bw[0] + c1[1] * bw[1] + c2[1] * bw[2] + c3[1] * bw[3];
+      var b = c0[2] * bw[0] + c1[2] * bw[1] + c2[2] * bw[2] + c3[2] * bw[3];
+      return 'rgb(' +
+        Math.round(lerp(r, fCol[0], fWeight)) + ',' +
+        Math.round(lerp(g, fCol[1], fWeight)) + ',' +
+        Math.round(lerp(b, fCol[2], fWeight)) + ')';
     }
 
-    var topCol = mix4([4, 9, 20], [10, 8, 28], [20, 9, 10], [16, 18, 26]);
-    var midCol = mix4([7, 22, 36], [18, 17, 48], [34, 14, 14], [30, 32, 34]);
-    var botCol = mix4([12, 38, 50], [28, 34, 78], [52, 22, 16], [56, 48, 32]);
+    var topCol = mix4WithFire([4, 9, 20], [10, 8, 28], [20, 9, 10], [16, 18, 26], [26, 9, 8], fb * 0.85);
+    var midCol = mix4WithFire([7, 22, 36], [18, 17, 48], [34, 14, 14], [30, 32, 34], [46, 15, 11], fb * 0.85);
+    var botCol = mix4WithFire([12, 38, 50], [28, 34, 78], [52, 22, 16], [56, 48, 32], [78, 26, 13], fb * 0.88);
 
     var bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
     bgGrad.addColorStop(0, topCol);
@@ -4156,7 +5315,7 @@
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Horizon glow tint smoothly matched to current biome
+    // Horizon glow tint smoothly matched to current biome & Fire Theme
     var horGlow = ctx.createRadialGradient(
       this.width * 0.52,
       this.height * 0.62,
@@ -4165,31 +5324,47 @@
       this.height * 0.62,
       Math.max(this.width, this.height) * 0.72
     );
-    var gr = Math.round(34 * bw[0] + 108 * bw[1] + 225 * bw[2] + 245 * bw[3]);
-    var gg = Math.round(158 * bw[0] + 120 * bw[1] + 95 * bw[2] + 205 * bw[3]);
-    var gb = Math.round(176 * bw[0] + 235 * bw[1] + 45 * bw[2] + 108 * bw[3]);
-    horGlow.addColorStop(0, 'rgba(' + gr + ',' + gg + ',' + gb + ', 0.16)');
-    horGlow.addColorStop(0.5, 'rgba(' + gr + ',' + gg + ',' + gb + ', 0.05)');
+    var baseGr = 34 * bw[0] + 108 * bw[1] + 225 * bw[2] + 245 * bw[3];
+    var baseGg = 158 * bw[0] + 120 * bw[1] + 95 * bw[2] + 205 * bw[3];
+    var baseGb = 176 * bw[0] + 235 * bw[1] + 45 * bw[2] + 108 * bw[3];
+    var gr = Math.round(lerp(baseGr, 255, fb * 0.90));
+    var gg = Math.round(lerp(baseGg, 112, fb * 0.90));
+    var gb = Math.round(lerp(baseGb, 32, fb * 0.90));
+    horGlow.addColorStop(0, 'rgba(' + gr + ',' + gg + ',' + gb + ',' + (0.16 + fb * 0.08).toFixed(3) + ')');
+    horGlow.addColorStop(0.5, 'rgba(' + gr + ',' + gg + ',' + gb + ',' + (0.05 + fb * 0.04).toFixed(3) + ')');
     horGlow.addColorStop(1, 'rgba(4, 9, 20, 0)');
     ctx.fillStyle = horGlow;
     ctx.fillRect(0, 0, this.width, this.height);
 
     // 2. Parallax Layer 1: Distant ruined gothic arches & pillars
-    if (!this._drawCaveLayer(ctx, this._farCave, cam, 0.15, 0.10, 0.86)) {
+    if (!this._drawCaveLayer(ctx, this._farCave, cam, 0.15, 0.10, 0.86 - fb * 0.14)) {
       this._drawFarArches(ctx, cam, state.time);
     }
+    if (fb > 0.01) {
+      // Warm smoky-ember atmospheric glaze over cool blue far cavern PNG
+      ctx.fillStyle = 'rgba(72, 22, 10, ' + (fb * 0.28).toFixed(3) + ')';
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
 
-    // 3. Diagonal breathing volumetric god rays (biome-colored)
+    // 3. Diagonal breathing volumetric god rays (biome & fire-theme colored)
     this._drawGodRays(ctx, cam, [gr, gg, gb]);
 
     // Mist and light stay behind the root silhouettes.
     if (!state.lowEffects) this._drawWeather(ctx, state);
-    this._drawMistBand(ctx, cam, 0.18, this.height * 0.68, 180, 'rgba(40, 140, 160, 0.08)', 1.0);
+    var mist1R = Math.round(lerp(40, 205, fb)), mist1G = Math.round(lerp(140, 78, fb)), mist1B = Math.round(lerp(160, 24, fb));
+    this._drawMistBand(ctx, cam, 0.18, this.height * 0.68, 180,
+      'rgba(' + mist1R + ',' + mist1G + ',' + mist1B + ',' + (0.08 + fb * 0.04).toFixed(3) + ')', 1.0);
 
-    var midReady = this._drawCaveLayer(ctx, this._midCave, cam, 0.38, 0.35, 0.82);
+    var midReady = this._drawCaveLayer(ctx, this._midCave, cam, 0.38, 0.35, 0.82 - fb * 0.10);
     if (!midReady) {
       this._drawMidRocks(ctx, cam);
       this._drawVines(ctx, cam);
+    } else if (fb > 0.01) {
+      var midWarm = ctx.createLinearGradient(0, this.height * 0.25, 0, this.height);
+      midWarm.addColorStop(0, 'rgba(42, 12, 8, 0)');
+      midWarm.addColorStop(1, 'rgba(135, 42, 14, ' + (fb * 0.22).toFixed(3) + ')');
+      ctx.fillStyle = midWarm;
+      ctx.fillRect(0, 0, this.width, this.height);
     }
     this._drawSpores(ctx, cam);
 
@@ -4209,7 +5384,9 @@
     this._drawPlatforms(ctx, state.level.platforms, colors);
     this._drawCrystals(ctx, state.level.crystals, this._realTime);
     this._drawEnemies(ctx, state.level);
+    this._drawPlayerShots(ctx, state.level.playerShots, this._realTime, state.lowEffects);
     this._drawPogoOrbs(ctx, state.level.pogoOrbs, this._realTime);
+    this._drawElementCores(ctx, state.level.elementCores, state.player, this._realTime, state.lowEffects);
     this._drawThorns(ctx, state.level.thorns);
     this._drawBounceSpores(ctx, state.level.spores, this._realTime);
     this._drawGrass(ctx);
@@ -4245,8 +5422,10 @@
 
     ctx.restore();
 
-    // 9. Low-depth mist veil
-    this._drawMistBand(ctx, cam, 0.36, this.height * 0.88, 150, 'rgba(32, 118, 138, 0.09)', -0.7);
+    // 9. Low-depth mist veil (cool teal mist in Wind, warm smoldering ember mist in Fire)
+    var mist2R = Math.round(lerp(32, 185, fb)), mist2G = Math.round(lerp(118, 64, fb)), mist2B = Math.round(lerp(138, 20, fb));
+    this._drawMistBand(ctx, cam, 0.36, this.height * 0.88, 150,
+      'rgba(' + mist2R + ',' + mist2G + ',' + mist2B + ',' + (0.09 + fb * 0.045).toFixed(3) + ')', -0.7);
 
     // 9b. Hollow Knight / Ori signature Foreground Parallax Framing Silhouettes (1.22x speed)
     if (!midReady) this._drawForegroundParallax(ctx, cam);
@@ -4270,12 +5449,19 @@
 
     // 13. Minimal crisp HUD + Hollow Knight-style biome banner
     this._drawHud(ctx, state, colors);
-    this._drawBiomeBanner(ctx);
+    if (state.mode === 'playing') this._drawBiomeBanner(ctx);
 
     // 14. Respawn fade overlay
     if (state.fadeAlpha > 0.001) {
-      ctx.fillStyle = 'rgba(4, 9, 18, ' + Math.min(1, state.fadeAlpha).toFixed(3) + ')';
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, state.fadeAlpha * 1.65);
+      ctx.fillStyle = '#060404';
       ctx.fillRect(0, 0, this.width, this.height);
+      ctx.font = '18px Georgia, serif';
+      ctx.fillStyle = '#b97867';
+      ctx.textAlign = 'center';
+      ctx.fillText('D Ü Ş Ü Ş', this.width / 2, this.height / 2);
+      ctx.restore();
     }
   };
 
@@ -4465,10 +5651,12 @@
   };
 
   Renderer.prototype._drawMistBand = function (ctx, cam, parallax, baseY, height, color, driftSpeed) {
+    var fb = this._themeFireBlend || 0;
+    var edgeR = Math.round(lerp(20, 140, fb)), edgeG = Math.round(lerp(90, 46, fb)), edgeB = Math.round(lerp(110, 16, fb));
     var grad = ctx.createLinearGradient(0, baseY - height * 0.5, 0, baseY + height * 0.5);
-    grad.addColorStop(0, 'rgba(20, 90, 110, 0)');
+    grad.addColorStop(0, 'rgba(' + edgeR + ',' + edgeG + ',' + edgeB + ', 0)');
     grad.addColorStop(0.5, color);
-    grad.addColorStop(1, 'rgba(10, 40, 58, 0)');
+    grad.addColorStop(1, 'rgba(' + edgeR + ',' + edgeG + ',' + edgeB + ', 0)');
     ctx.fillStyle = grad;
 
     var waveOffset = (-cam.x * parallax + this._realTime * 18 * driftSpeed) % 420;
@@ -4589,7 +5777,10 @@
         ctx.stroke();
       }
 
-      // 4. Embedded muted crystal accents
+      // 4. Embedded crystal / ember accents
+      var fbPlat = this._themeFireBlend || 0;
+      var cryR = Math.round(lerp(85, 255, fbPlat)), cryG = Math.round(lerp(232, 138, fbPlat)), cryB = Math.round(lerp(222, 38, fbPlat));
+      var cryFill = fbPlat <= 0.01 ? '#4ad8cf' : fbPlat >= 0.99 ? '#ff9632' : lerpRgb([74, 216, 207], [255, 150, 50], fbPlat);
       for (j = 0; j < e.crystals.length; j++) {
         var cry = e.crystals[j];
         var pulse = 0.6 + 0.4 * Math.sin(this._realTime * 2.0 + cry.phase);
@@ -4600,14 +5791,14 @@
         ctx.rotate(cry.tilt);
 
         var cGlow = ctx.createRadialGradient(0, dir * cry.h * 0.5, 1, 0, dir * cry.h * 0.5, cry.h * 1.35);
-        cGlow.addColorStop(0, 'rgba(85, 232, 222, ' + (0.22 * pulse).toFixed(3) + ')');
-        cGlow.addColorStop(1, 'rgba(85, 232, 222, 0)');
+        cGlow.addColorStop(0, 'rgba(' + cryR + ',' + cryG + ',' + cryB + ',' + (0.22 * pulse).toFixed(3) + ')');
+        cGlow.addColorStop(1, 'rgba(' + cryR + ',' + cryG + ',' + cryB + ', 0)');
         ctx.fillStyle = cGlow;
         ctx.beginPath();
         ctx.arc(0, dir * cry.h * 0.5, cry.h * 1.35, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = '#4ad8cf';
+        ctx.fillStyle = cryFill;
         ctx.globalAlpha = 0.65 + 0.2 * pulse;
         ctx.beginPath();
         ctx.moveTo(-cry.w * 0.5, 0);
@@ -4620,7 +5811,8 @@
 
       // 5. Subtle climbable side stone highlight (only on tall chimney walls, no neon laser!)
       if (e.isTallWall) {
-        ctx.strokeStyle = 'rgba(110, 210, 210, 0.34)';
+        var twR = Math.round(lerp(110, 255, fbPlat)), twG = Math.round(lerp(210, 148, fbPlat)), twB = Math.round(lerp(210, 58, fbPlat));
+        ctx.strokeStyle = 'rgba(' + twR + ',' + twG + ',' + twB + ', 0.36)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(p.x + 1, p.y + 4);
@@ -4630,8 +5822,8 @@
         ctx.stroke();
       }
 
-      // 6. Organic undulating deep emerald-teal moss cap on walkable top surface
-      ctx.fillStyle = '#124144';
+      // 6. Organic undulating moss/ember-turf cap on walkable top surface
+      ctx.fillStyle = fbPlat <= 0.01 ? '#124144' : fbPlat >= 0.99 ? '#361c14' : lerpRgb([18, 65, 68], [54, 28, 20], fbPlat);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
       ctx.lineTo(p.x + p.w, p.y);
@@ -4641,10 +5833,12 @@
       ctx.closePath();
       ctx.fill();
 
-      // Lighter overlapping moss tufts
+      // Lighter overlapping moss / ember-ash tufts
+      var tuftHi = fbPlat <= 0.01 ? '#237572' : fbPlat >= 0.99 ? '#6b351c' : lerpRgb([35, 117, 114], [107, 53, 28], fbPlat);
+      var tuftLo = fbPlat <= 0.01 ? '#185457' : fbPlat >= 0.99 ? '#4a2416' : lerpRgb([24, 84, 87], [74, 36, 22], fbPlat);
       for (j = 0; j < e.mossTufts.length; j++) {
         var mt = e.mossTufts[j];
-        ctx.fillStyle = mt.highlight ? '#237572' : '#185457';
+        ctx.fillStyle = mt.highlight ? tuftHi : tuftLo;
         ctx.beginPath();
         ctx.moveTo(mt.x, p.y + 0.5);
         ctx.quadraticCurveTo(mt.x + mt.w * 0.5, p.y + mt.drop + 4, mt.x + mt.w, p.y + 0.5);
@@ -4652,21 +5846,22 @@
         ctx.fill();
       }
 
-      // Delicate natural rim highlight on walkable top edge (crisp readability without neon look)
+      // Delicate natural rim highlight on walkable top edge (cool cyan in Wind -> warm molten gold-amber in Fire)
       ctx.beginPath();
       ctx.moveTo(p.x + 2, p.y + 0.8);
       ctx.lineTo(p.x + p.w - 2, p.y + 0.8);
       if (p.crumble) {
         ctx.strokeStyle = p.crumbleState === 'shaking'
           ? 'rgba(255, 200, 140, 0.85)'
-          : 'rgba(170, 210, 255, 0.6)';
+          : (fbPlat > 0.5 ? 'rgba(255, 185, 120, 0.65)' : 'rgba(170, 210, 255, 0.6)');
         ctx.lineWidth = 1.8;
       } else {
-        ctx.strokeStyle = 'rgba(54, 201, 212, 0.20)';
+        var rimGlowR = Math.round(lerp(54, 255, fbPlat)), rimGlowG = Math.round(lerp(201, 122, fbPlat)), rimGlowB = Math.round(lerp(212, 28, fbPlat));
+        ctx.strokeStyle = 'rgba(' + rimGlowR + ',' + rimGlowG + ',' + rimGlowB + ',' + (0.20 + fbPlat * 0.06).toFixed(3) + ')';
         ctx.lineWidth = 5;
         ctx.stroke();
-        ctx.strokeStyle = '#46E2E8';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = fbPlat <= 0.01 ? '#46E2E8' : fbPlat >= 0.99 ? '#FFA23A' : lerpRgb([70, 226, 232], [255, 162, 58], fbPlat);
+        ctx.lineWidth = 1.45;
       }
       ctx.stroke();
 
@@ -4923,6 +6118,62 @@
         ctx.lineTo(x, y + h * 0.14);
         ctx.closePath();
         ctx.stroke();
+      } else if (cr.kind === 'ash') {
+        // Ash/Ember Seal: charred volcanic monolith with glowing ember cracks (melts ONLY with Fire!)
+        var ashFlash = cr.deflectTimer > 0 ? cr.deflectTimer / 0.30 : 0;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        var ag = ctx.createRadialGradient(cx, cy, 6, cx, cy, Math.max(w, h) * 0.78);
+        ag.addColorStop(0, ashFlash > 0.05
+          ? 'rgba(255, 225, 160, ' + (0.34 + ashFlash * 0.28).toFixed(3) + ')'
+          : 'rgba(255, 92, 24, ' + (0.26 + pulse * 0.12).toFixed(3) + ')');
+        ag.addColorStop(0.6, 'rgba(255, 150, 40, ' + (0.10 + pulse * 0.06).toFixed(3) + ')');
+        ag.addColorStop(1, 'rgba(120, 28, 8, 0)');
+        ctx.fillStyle = ag;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(w, h) * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        var aGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+        aGrad.addColorStop(0, ashFlash > 0.1 ? '#704538' : '#3d221c');
+        aGrad.addColorStop(0.5, '#241414');
+        aGrad.addColorStop(1, '#140b0c');
+        ctx.beginPath();
+        ctx.moveTo(x + 5, y);
+        ctx.lineTo(x + w - 5, y);
+        ctx.lineTo(x + w, y + 10);
+        ctx.lineTo(x + w, y + h - 10);
+        ctx.lineTo(x + w - 5, y + h);
+        ctx.lineTo(x + 5, y + h);
+        ctx.lineTo(x, y + h - 10);
+        ctx.lineTo(x, y + 10);
+        ctx.closePath();
+        ctx.fillStyle = aGrad;
+        ctx.fill();
+
+        ctx.strokeStyle = ashFlash > 0.1 ? '#fff2c2' : '#ff7b24';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Glowing molten ember crack veins
+        ctx.strokeStyle = 'rgba(255, 165, 58, ' + (0.62 + pulse * 0.34).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx, y + 14);
+        ctx.lineTo(cx - 6, cy - 16);
+        ctx.lineTo(cx + 5, cy + 16);
+        ctx.lineTo(cx - 2, y + h - 14);
+        ctx.stroke();
+
+        // Central flame glyph
+        ctx.fillStyle = ashFlash > 0.1 ? '#ffffff' : '#ffcf5c';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 11);
+        ctx.quadraticCurveTo(cx + 9, cy - 1, cx, cy + 10);
+        ctx.quadraticCurveTo(cx - 9, cy - 1, cx, cy - 11);
+        ctx.closePath();
+        ctx.fill();
       } else {
         // Heavy Seal Door: imposing dark-violet & gold runic crystal monolith
         var deflectFlash = cr.deflectTimer > 0 ? cr.deflectTimer / 0.30 : 0;
@@ -5278,9 +6529,18 @@
 
   Renderer.prototype._drawGrass = function (ctx) {
     var i;
+    var fbG = this._themeFireBlend || 0;
     ctx.lineCap = 'round';
 
-    // Clustered natural fern/grass blades (dark emerald base -> softly lit teal tips)
+    var gBaseCol = fbG <= 0.01 ? '#0d2e33' : fbG >= 0.99 ? '#2c1510' : lerpRgb([13, 46, 51], [44, 21, 16], fbG);
+    var gMidGlow = fbG <= 0.01 ? '#1f7070' : fbG >= 0.99 ? '#8a3e18' : lerpRgb([31, 112, 112], [138, 62, 24], fbG);
+    var gMidSoft = fbG <= 0.01 ? '#164c50' : fbG >= 0.99 ? '#582814' : lerpRgb([22, 76, 80], [88, 40, 20], fbG);
+    var gTipGlow = fbG <= 0.01 ? 'rgba(128, 245, 235, 0.82)'
+      : 'rgba(' + Math.round(lerp(128, 255, fbG)) + ',' + Math.round(lerp(245, 184, fbG)) + ',' + Math.round(lerp(235, 82, fbG)) + ', 0.84)';
+    var gTipSoft = fbG <= 0.01 ? 'rgba(65, 165, 162, 0.72)'
+      : 'rgba(' + Math.round(lerp(65, 196, fbG)) + ',' + Math.round(lerp(165, 96, fbG)) + ',' + Math.round(lerp(162, 42, fbG)) + ', 0.74)';
+
+    // Clustered natural fern/grass blades (teal in Wind -> warm sun-scorched amber tips in Fire)
     for (i = 0; i < this._grass.length; i++) {
       var g = this._grass[i];
       var tipX = g.x + Math.sin(g.angle) * g.h;
@@ -5289,9 +6549,9 @@
       var ctrlY = g.y - g.h * 0.62;
 
       var grad = ctx.createLinearGradient(g.x, g.y, tipX, tipY);
-      grad.addColorStop(0, '#0d2e33');
-      grad.addColorStop(0.6, g.glow ? '#1f7070' : '#164c50');
-      grad.addColorStop(1, g.glow ? 'rgba(128, 245, 235, 0.82)' : 'rgba(65, 165, 162, 0.72)');
+      grad.addColorStop(0, gBaseCol);
+      grad.addColorStop(0.6, g.glow ? gMidGlow : gMidSoft);
+      grad.addColorStop(1, g.glow ? gTipGlow : gTipSoft);
 
       ctx.strokeStyle = grad;
       ctx.lineWidth = g.width;
@@ -5388,21 +6648,25 @@
 
   Renderer.prototype._drawDrips = function (ctx) {
     var i;
+    var fbD = this._themeFireBlend || 0;
+    var drR = Math.round(lerp(135, 255, fbD)), drG = Math.round(lerp(248, 166, fbD)), drB = Math.round(lerp(255, 64, fbD));
+    var dripCol = 'rgba(' + drR + ',' + drG + ',' + drB + ', 0.74)';
     for (i = 0; i < this._drips.length; i++) {
       var dr = this._drips[i];
       if (!dr.active) continue;
-      ctx.fillStyle = 'rgba(135, 248, 255, 0.72)';
+      ctx.fillStyle = dripCol;
       ctx.beginPath();
       ctx.ellipse(dr.x, dr.y, 1.6, 3.8, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    var rpR = Math.round(lerp(115, 255, fbD)), rpG = Math.round(lerp(248, 148, fbD)), rpB = Math.round(lerp(250, 48, fbD));
     for (i = 0; i < this._ripples.length; i++) {
       var rp = this._ripples[i];
       var t = rp.life / rp.dur;
       var rx = 4 + t * 18;
       var ry = 1.5 + t * 4;
-      ctx.strokeStyle = 'rgba(115, 248, 250, ' + ((1 - t) * 0.55).toFixed(3) + ')';
+      ctx.strokeStyle = 'rgba(' + rpR + ',' + rpG + ',' + rpB + ',' + ((1 - t) * 0.56).toFixed(3) + ')';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.ellipse(rp.x, rp.y, rx, ry, 0, 0, Math.PI * 2);
@@ -5627,12 +6891,14 @@
   Renderer.prototype._drawAmbientDust = function (ctx) {
     var i;
     // Footstep expanding mini rings
+    var fbDust = this._themeFireBlend || 0;
     for (i = 0; i < this._anim.footSparks.length; i++) {
       var fs = this._anim.footSparks[i];
       var ft = fs.life / fs.dur;
+      var fsFire = fs.fire !== undefined ? fs.fire : fbDust > 0.5;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - ft) * 0.65;
-      ctx.strokeStyle = '#9efffa';
+      ctx.globalAlpha = Math.max(0, 1 - ft) * 0.68;
+      ctx.strokeStyle = fsFire ? '#ffab3c' : '#9efffa';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.ellipse(fs.x, fs.y - 1, 3 + ft * 12, 1.2 + ft * 3, 0, 0, Math.PI * 2);
@@ -5938,36 +7204,18 @@
     alpha = clamp(alpha, 0, 1);
 
     var cx = this.width * 0.5;
-    var cy = 84;
-
+    var cy = this.width < 600 ? 177 : 74;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-
-    // Delicate Hollow Knight-style decorative filigree rule
-    ctx.strokeStyle = 'rgba(225, 245, 250, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cx - 140, cy + 16);
-    ctx.lineTo(cx + 140, cy + 16);
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(235, 250, 255, 0.85)';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + 12);
-    ctx.lineTo(cx + 4, cy + 16);
-    ctx.lineTo(cx, cy + 20);
-    ctx.lineTo(cx - 4, cy + 16);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(190, 228, 240, 0.78)';
-    ctx.fillText(this._bannerSub.toUpperCase(), cx, cy - 22);
-
-    ctx.font = '600 22px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = '#f2fbff';
+    ctx.shadowColor = '#000';
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#c5b8aa';
+    ctx.font = '12px "Courier New", monospace';
+    ctx.fillText(this._bannerSub.toLocaleUpperCase('tr'), cx, cy - 23);
+    ctx.fillStyle = '#d8d4cc';
+    ctx.font = '22px Georgia, serif';
     ctx.fillText(this._bannerName, cx, cy - 1);
 
     ctx.restore();
@@ -5979,24 +7227,41 @@
     var wrapW = this.width + 220;
     var wrapH = this.height + 160;
     var bw = this._biomeWeights;
-    // Biome-driven ambient particle color (cyan spores -> sapphire crystal -> hot embers -> golden leaves)
-    var pr = Math.round(95 * bw[0] + 150 * bw[1] + 255 * bw[2] + 255 * bw[3]);
-    var pg = Math.round(248 * bw[0] + 185 * bw[1] + 135 * bw[2] + 222 * bw[3]);
-    var pb = Math.round(240 * bw[0] + 255 * bw[1] + 68 * bw[2] + 128 * bw[3]);
+    var fb = this._themeFireBlend || 0;
+    // Biome-driven ambient particle color -> transitions into rising glowing embers & warm ash flakes in Fire Theme!
+    var basePr = 95 * bw[0] + 150 * bw[1] + 255 * bw[2] + 255 * bw[3];
+    var basePg = 248 * bw[0] + 185 * bw[1] + 135 * bw[2] + 222 * bw[3];
+    var basePb = 240 * bw[0] + 255 * bw[1] + 68 * bw[2] + 128 * bw[3];
+    var pr = Math.round(lerp(basePr, 255, fb));
+    var pg = Math.round(lerp(basePg, 118, fb));
+    var pb = Math.round(lerp(basePb, 26, fb));
 
     for (var i = 0; i < this._spores.length; i++) {
       var s = this._spores[i];
-      var vertDir = bw[3] > 0.5 ? -s.driftY * 0.8 : s.driftY * (1 + bw[2] * 1.4);
-      var sx = (((s.x + this._realTime * s.driftX - cam.x * s.depth * 0.42) % wrapW) + wrapW) % wrapW - 110;
+      var windVert = bw[3] > 0.5 ? -s.driftY * 0.8 : s.driftY * (1 + bw[2] * 1.4);
+      var fireVert = s.driftY * (2.6 + (i % 3) * 0.55); // s.driftY is negative (-6..-20), so embers rise upward!
+      var vertDir = lerp(windVert, fireVert, fb);
+      var swayX = fb * Math.sin(this._realTime * 2.2 + s.phase) * 14;
+      var sx = (((s.x + this._realTime * s.driftX + swayX - cam.x * s.depth * 0.42) % wrapW) + wrapW) % wrapW - 110;
       var sy = (((s.y + this._realTime * vertDir - cam.y * s.depth * 0.25) % wrapH) + wrapH) % wrapH - 80;
 
-      var pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this._realTime * s.pulseSpeed + s.phase));
-      var r = s.size * (2.4 + pulse * 1.4);
+      var pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this._realTime * (s.pulseSpeed + fb * 2.4) + s.phase));
+      var isAshFlake = fb > 0.35 && (i % 4 === 0);
+      var r = s.size * (isAshFlake ? (1.6 + pulse * 0.8) : (2.4 + pulse * 1.4));
 
-      var g = ctx.createRadialGradient(sx, sy, 0.4, sx, sy, r);
-      g.addColorStop(0, 'rgba(255, 252, 245, ' + (pulse * 0.75).toFixed(3) + ')');
-      g.addColorStop(0.42, 'rgba(' + pr + ',' + pg + ',' + pb + ',' + (pulse * 0.34).toFixed(3) + ')');
-      g.addColorStop(1, 'rgba(' + pr + ',' + pg + ',' + pb + ', 0)');
+      var g = ctx.createRadialGradient(sx, sy, 0.3, sx, sy, r);
+      if (isAshFlake) {
+        // Warm glowing ash cinder flake
+        g.addColorStop(0, 'rgba(255, 208, 142, ' + (pulse * 0.65 * fb).toFixed(3) + ')');
+        g.addColorStop(0.55, 'rgba(195, 86, 36, ' + (pulse * 0.32 * fb).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(120, 38, 14, 0)');
+      } else {
+        g.addColorStop(0, fb > 0.5
+          ? 'rgba(255, 246, 195, ' + (pulse * 0.88).toFixed(3) + ')'
+          : 'rgba(255, 252, 245, ' + (pulse * 0.75).toFixed(3) + ')');
+        g.addColorStop(0.42, 'rgba(' + pr + ',' + pg + ',' + pb + ',' + (pulse * (0.34 + fb * 0.16)).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(' + pr + ',' + pg + ',' + pb + ', 0)');
+      }
 
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -6015,6 +7280,8 @@
     var angle = Math.atan2(player.vy, player.vx);
     var dx = Math.cos(angle);
     var dy = Math.sin(angle);
+    var fb = this._themeFireBlend || 0;
+    var slR = Math.round(lerp(170, 255, fb)), slG = Math.round(lerp(255, 176, fb)), slB = Math.round(lerp(252, 72, fb));
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -6028,7 +7295,7 @@
       var distCenter = Math.hypot((sx - this.width * 0.5) / (this.width * 0.5), (sy - this.height * 0.5) / (this.height * 0.5));
       if (distCenter < 0.42) continue;
 
-      ctx.strokeStyle = 'rgba(170, 255, 252, ' + (sl.alpha * intensity * 0.55).toFixed(3) + ')';
+      ctx.strokeStyle = 'rgba(' + slR + ',' + slG + ',' + slB + ',' + (sl.alpha * intensity * 0.58).toFixed(3) + ')';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -6041,7 +7308,10 @@
   Renderer.prototype._drawVignette = function (ctx) {
     var maxR = Math.hypot(this.width * 0.5, this.height * 0.5);
     var innerR = maxR * (0.48 - this._bashBlend * 0.14);
-    var edgeAlpha = 0.16 + this._bashBlend * 0.60;
+    var fb = (this._themeFireBlend || 0) * (1 - this._bashBlend);
+    var edgeAlpha = 0.16 + fb * 0.06 + this._bashBlend * 0.60;
+    var vr = Math.round(lerp(2, 26, fb)), vg = Math.round(lerp(6, 7, fb)), vb = Math.round(lerp(15, 5, fb));
+    var mr = Math.round(lerp(4, 38, fb)), mg = Math.round(lerp(10, 12, fb)), mb = Math.round(lerp(22, 7, fb));
 
     var vGrad = ctx.createRadialGradient(
       this.width * 0.5,
@@ -6051,36 +7321,211 @@
       this.height * 0.5,
       maxR
     );
-    vGrad.addColorStop(0, 'rgba(4, 10, 22, 0)');
+    vGrad.addColorStop(0, 'rgba(' + mr + ',' + mg + ',' + mb + ', 0)');
     vGrad.addColorStop(
       0.72,
       this._bashBlend > 0.01
         ? 'rgba(5, 18, 34, ' + (0.05 + this._bashBlend * 0.45).toFixed(3) + ')'
-        : 'rgba(4, 10, 22, 0.05)'
+        : 'rgba(' + mr + ',' + mg + ',' + mb + ',' + (0.05 + fb * 0.035).toFixed(3) + ')'
     );
-    vGrad.addColorStop(1, 'rgba(2, 6, 15, ' + edgeAlpha.toFixed(3) + ')');
+    vGrad.addColorStop(1, 'rgba(' + vr + ',' + vg + ',' + vb + ',' + edgeAlpha.toFixed(3) + ')');
 
     ctx.fillStyle = vGrad;
     ctx.fillRect(0, 0, this.width, this.height);
   };
 
+  Renderer.prototype._drawElementCores = function (ctx, cores, player, time, lowEffects) {
+    if (!cores || !cores.length) return;
+    for (var i = 0; i < cores.length; i++) {
+      var core = cores[i];
+      var isFire = core.element === 'fire';
+      var bob = Math.sin(time * 3.0 + core.phase) * 5;
+      var cx = core.x;
+      var cy = core.y + bob;
+      var ready = core.state === 'ready';
+      var alreadyActive = player && player.element === core.element;
+      var alpha = !ready ? 0.25 : alreadyActive ? 0.55 : 1.0;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Outer glowing aura (lighter, zero shadowBlur)
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var gR = isFire ? 48 : 42;
+      var grad = ctx.createRadialGradient(cx, cy, 3, cx, cy, gR);
+      if (isFire) {
+        grad.addColorStop(0, 'rgba(255, 246, 210, 0.72)');
+        grad.addColorStop(0.42, 'rgba(255, 118, 28, 0.42)');
+        grad.addColorStop(1, 'rgba(255, 50, 12, 0)');
+      } else {
+        grad.addColorStop(0, 'rgba(235, 255, 255, 0.68)');
+        grad.addColorStop(0.42, 'rgba(85, 238, 250, 0.36)');
+        grad.addColorStop(1, 'rgba(50, 210, 235, 0)');
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, gR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dual tilted spinning orbital energy rings
+      for (var r = 0; r < 2; r++) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(time * (r === 0 ? 1.8 : -2.3) + core.phase + r * 1.1);
+        ctx.scale(1, 0.45);
+        ctx.strokeStyle = isFire ? (r === 0 ? '#ff9d3b' : '#fff0b8') : (r === 0 ? '#7cfaff' : '#ffffff');
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22 + r * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Central flame / wind core jewel
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = isFire ? '#ff6a1a' : '#58e8f5';
+      ctx.beginPath();
+      if (isFire) {
+        ctx.moveTo(0, -16);
+        ctx.quadraticCurveTo(14, -2, 0, 14);
+        ctx.quadraticCurveTo(-14, -2, 0, -16);
+      } else {
+        ctx.moveTo(0, -14);
+        ctx.lineTo(12, 0);
+        ctx.lineTo(0, 14);
+        ctx.lineTo(-12, 0);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = isFire ? '#fff6d6' : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 1, 6.2 + Math.sin(time * 6 + core.phase) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbiting ember / wind sparks
+      if (ready && !lowEffects) {
+        for (var s = 0; s < 4; s++) {
+          var sa = time * 3.4 + s * (Math.PI * 0.5) + core.phase;
+          var sr = 18 + Math.sin(time * 5 + s) * 4;
+          ctx.fillStyle = isFire ? '#ffd166' : '#c2ffff';
+          ctx.beginPath();
+          ctx.arc(Math.cos(sa) * sr, Math.sin(sa) * sr, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+      ctx.restore();
+    }
+  };
+
+  // Naruto Katon: Gokakyu rotating giant fireball (zero shadowBlur, lighter flame layers)
+  Renderer.prototype._drawPlayerShots = function (ctx, shots, time, lowEffects) {
+    if (!shots || !shots.length) return;
+    for (var i = 0; i < shots.length; i++) {
+      var fb = shots[i];
+      var r = fb.radius;
+      var fadeIn = Math.min(1, fb.life / 0.045);
+      var scale = 0.65 + 0.35 * fadeIn + Math.sin(time * 28 + i) * 0.04;
+      var rr = r * scale;
+
+      ctx.save();
+      ctx.translate(fb.x, fb.y);
+      ctx.rotate(fb.angle);
+      ctx.globalCompositeOperation = 'lighter';
+
+      // 1. Streaming tapered Katon flame tail behind the fireball
+      var tailLen = 78 * scale;
+      ctx.fillStyle = 'rgba(255, 62, 16, 0.34)';
+      ctx.beginPath();
+      ctx.moveTo(rr * 0.3, -rr * 0.95);
+      ctx.quadraticCurveTo(-tailLen * 0.45, -rr * 0.45, -tailLen, 0);
+      ctx.quadraticCurveTo(-tailLen * 0.45, rr * 0.45, rr * 0.3, rr * 0.95);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 168, 42, 0.50)';
+      ctx.beginPath();
+      ctx.moveTo(rr * 0.2, -rr * 0.58);
+      ctx.quadraticCurveTo(-tailLen * 0.36, -rr * 0.24, -tailLen * 0.72, 0);
+      ctx.quadraticCurveTo(-tailLen * 0.36, rr * 0.24, rr * 0.2, rr * 0.58);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Outer crimson-orange corona halo
+      var corona = ctx.createRadialGradient(0, 0, rr * 0.25, 0, 0, rr * 1.95);
+      corona.addColorStop(0, 'rgba(255, 240, 185, 0.78)');
+      corona.addColorStop(0.45, 'rgba(255, 118, 22, 0.52)');
+      corona.addColorStop(1, 'rgba(255, 42, 8, 0)');
+      ctx.fillStyle = corona;
+      ctx.beginPath();
+      ctx.arc(0, 0, rr * 1.95, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Swirling multi-lobed flame shell rotating rapidly
+      var lobes = lowEffects ? 6 : 10;
+      ctx.save();
+      ctx.rotate(fb.spin);
+      ctx.fillStyle = '#FF5C18';
+      ctx.beginPath();
+      for (var l = 0; l < lobes; l++) {
+        var a0 = (l / lobes) * Math.PI * 2;
+        var aMid = ((l + 0.5) / lobes) * Math.PI * 2;
+        var rOut = rr * (1.16 + 0.14 * Math.sin(l * 2.3 + fb.spin * 1.7));
+        var rIn = rr * 0.84;
+        if (l === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        ctx.quadraticCurveTo(
+          Math.cos(aMid) * rOut, Math.sin(aMid) * rOut,
+          Math.cos(((l + 1) / lobes) * Math.PI * 2) * rIn,
+          Math.sin(((l + 1) / lobes) * Math.PI * 2) * rIn
+        );
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Mid molten-orange rotating shell
+      ctx.rotate(-fb.spin * 1.4);
+      ctx.fillStyle = '#FF9C2A';
+      ctx.beginPath();
+      ctx.arc(0, 0, rr * 0.82, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Blazing white-gold searing core
+      ctx.fillStyle = '#FFF6D6';
+      ctx.beginPath();
+      ctx.arc(rr * 0.08, 0, rr * 0.50, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.restore();
+    }
+  };
+
   Renderer.prototype._drawWeather = function (ctx, state) {
     var zone = state.level.getBiomeIndex(state.player.x);
-    var tint = ['#8affc8', '#5acbff', '#ccaaff', '#ff993d', '#ff645d', '#ffe394'][zone];
+    var isFire = state.player.element === 'fire';
+    var tint = isFire ? '#ff7c24' : (['#8affc8', '#5acbff', '#ccaaff', '#ff993d', '#ff645d', '#ffe394', '#ff7a2b'][zone] || '#ff7a2b');
     var time = this._realTime;
     ctx.save();
     ctx.fillStyle = tint;
-    ctx.globalAlpha = 0.045;
+    ctx.globalAlpha = isFire ? 0.055 : 0.045;
     ctx.fillRect(0, 0, this.width, this.height);
     for (var i = 0; i < 54; i++) {
-      var speed = [13, 52, 90, -44, -82, 24][zone];
+      var speed = isFire ? -68 : ([13, 52, 90, -44, -82, 24, -72][zone] || -60);
       var x = (i * 173 + Math.sin(time + i) * 25 - state.camera.x * 0.18) % this.width;
       var y = (i * 91 + time * speed - state.camera.y * 0.2) % this.height;
       ctx.save();
       ctx.translate((x + this.width) % this.width, (y + this.height) % this.height);
-      ctx.globalAlpha = 0.16 + 0.14 * Math.sin(i + time * 2);
-      ctx.rotate(zone === 2 ? 0.14 : time * 0.6 + i);
-      if (zone === 2) ctx.fillRect(0, 0, 1, 16);
+      ctx.globalAlpha = (isFire ? 0.24 : 0.16) + 0.16 * Math.sin(i + time * 2.5);
+      ctx.rotate(zone === 2 && !isFire ? 0.14 : time * 0.6 + i);
+      if (isFire || zone === 6) {
+        ctx.fillStyle = i % 3 === 0 ? '#fff2b0' : i % 2 ? '#ff8a2b' : '#ff4818';
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.4 + (i % 3) * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (zone === 2) ctx.fillRect(0, 0, 1, 16);
       else if (zone === 5 || zone === 0) {
         ctx.beginPath();
         ctx.ellipse(0, 0, zone === 5 ? 6 : 3, 1.6, 0, 0, Math.PI * 2);
@@ -6145,6 +7590,7 @@
       ctx.translate(enemy.x + (enemy.kickX || 0) * kick, enemy.y + (enemy.kickY || 0) * kick);
       var r = enemy.radius;
       if (enemy.kind === 'boss') {
+        var bossHalf = Math.ceil((enemy.maxHp || 12) * 0.5);
         ctx.strokeStyle = '#ffd08c';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -6152,22 +7598,56 @@
         ctx.stroke();
         for (var spike = 0; spike < 8; spike++) {
           ctx.rotate(Math.PI / 4);
-          ctx.fillStyle = enemy.hp <= 3 ? '#ff6558' : '#ffc573';
+          ctx.fillStyle = enemy.hp <= bossHalf ? '#ff6558' : '#ffc573';
           ctx.fillRect(-2, -56, 4, 13);
         }
       }
       if (enemy.warning) {
+        var warnHalf = Math.ceil((enemy.maxHp || 12) * 0.5);
         ctx.save();
         ctx.rotate(enemy.aim);
         ctx.fillStyle = 'rgba(255,103,81,' + (0.78 - enemy.warning) + ')';
         ctx.fillRect(0, -1, 370, 2);
-        if (enemy.kind === 'boss' && enemy.hp <= 3) {
+        if (enemy.kind === 'boss' && enemy.hp <= warnHalf) {
           ctx.rotate(-0.35);
           ctx.fillRect(0, -1, 370, 2);
           ctx.rotate(0.7);
           ctx.fillRect(0, -1, 370, 2);
         }
         ctx.restore();
+      }
+      if (enemy.kind === 'emberDummy') {
+        // Armored volcanic Ember Training Dummy with clear floating HP bar
+        ctx.fillStyle = flash ? '#ffffff' : '#321a1a';
+        ctx.strokeStyle = flash ? '#fff6d6' : '#ff8a2b';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = flash ? '#ffffff' : '#ff6b1a';
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(0, 10);
+        ctx.lineTo(-8, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Floating HP bar + exact HP readout for testing fire vs wind damage
+        var barW = 54;
+        var ratio = Math.max(0, enemy.hp / (enemy.maxHp || 10));
+        ctx.fillStyle = 'rgba(15, 10, 16, 0.8)';
+        ctx.fillRect(-barW * 0.5, -r - 18, barW, 6);
+        ctx.fillStyle = '#ff8a2b';
+        ctx.fillRect(-barW * 0.5 + 1, -r - 17, (barW - 2) * ratio, 4);
+        ctx.font = '600 10px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffe5b0';
+        ctx.fillText(enemy.hp + '/' + (enemy.maxHp || 10), 0, -r - 22);
+        ctx.restore();
+        return;
       }
       if (atlas.complete && atlas.naturalWidth && geodeFrames[enemy.kind]) {
         drawGeode(ctx, atlas, enemy, geodeFrames[enemy.kind], flash);
@@ -6214,11 +7694,16 @@
 
   Renderer.prototype._drawSpiritLight = function (ctx, player) {
     if (player.attackActive) return;
+    var fb = this._themeFireBlend || 0;
     var center = player.getCenter();
-    var x = center.x, y = center.y, radius = 92;
+    var pulse = 1 + Math.sin(this._realTime * 5.2) * 0.05 * fb;
+    var x = center.x, y = center.y, radius = lerp(92, 118, fb) * pulse;
     var light = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    light.addColorStop(0, 'rgba(57,238,222,0.21)');
-    light.addColorStop(1, 'rgba(57,238,222,0)');
+    var c0r = Math.round(lerp(57, 255, fb)), c0g = Math.round(lerp(238, 192, fb)), c0b = Math.round(lerp(222, 86, fb));
+    var c1r = Math.round(lerp(57, 255, fb)), c1g = Math.round(lerp(238, 96, fb)), c1b = Math.round(lerp(222, 22, fb));
+    light.addColorStop(0, 'rgba(' + c0r + ',' + c0g + ',' + c0b + ',' + lerp(0.21, 0.29, fb).toFixed(3) + ')');
+    light.addColorStop(0.52, 'rgba(' + c1r + ',' + c1g + ',' + c1b + ',' + lerp(0.09, 0.14, fb).toFixed(3) + ')');
+    light.addColorStop(1, 'rgba(' + c1r + ',' + c1g + ',' + c1b + ',0)');
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = light;
@@ -6226,54 +7711,62 @@
     ctx.restore();
   };
 
-  Renderer.prototype._drawHud = function (ctx, state, colors) {
-    // Only show crisp minimal timer + fall counter during active gameplay
+  Renderer.prototype._drawHud = function (ctx, state) {
     if (state.mode !== 'playing') return;
-
+    var p = state.player;
+    var fire = p.element === 'fire';
+    var cfg = window.Game.Config;
+    // No persistent HP. Read the active movement resource without changing simulation.
+    var spirit = fire ? p.flightFuel / cfg.FIRE_FLIGHT_MAX :
+      p.dashAvailable ? 1 - p.dashCooldown / cfg.DASH_COOLDOWN : 0;
+    spirit = clamp(spirit, 0, 1);
+    var danger = spirit < 0.25;
+    var pulse = state.lowEffects ? 0 : Math.pow(Math.max(0, Math.sin(state.time * 8)), 6);
     ctx.save();
+    if (danger) {
+      var radius = Math.hypot(this.width, this.height) / 2;
+      var edge = ctx.createRadialGradient(this.width/2, this.height/2, radius * .46,
+        this.width/2, this.height/2, radius);
+      edge.addColorStop(0, 'transparent');
+      edge.addColorStop(1, 'rgba(91,13,10,' + (.24 + pulse * .19) + ')');
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
     ctx.textBaseline = 'top';
-
-    // Top-left timer
-    ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = colors.hudText;
-    ctx.fillText(formatTime(state.runTime), 24, 20);
-
-    var boss = state.level.boss;
-    if (boss.hp && state.player.x > 10400) {
-      var middle = this.width / 2;
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 13px "Segoe UI", sans-serif';
-      ctx.fillStyle = '#ffe2a2';
-      ctx.fillText('ZİRVE BEKÇİSİ', middle, 78);
-      for (var i = 0; i < boss.home.hp; i++) {
-        ctx.fillStyle = i < boss.hp ? '#ff9276' : '#493949';
-        ctx.fillRect(middle - 90 + i * 30, 100, 26, 5);
-      }
-      ctx.restore();
-    }
+    ctx.shadowColor = '#000';
+    ctx.shadowBlur = 4;
+    ctx.font = '16px "Courier New", monospace';
+    ctx.fillStyle = '#d8d4cc';
+    ctx.fillText(formatTime(state.runTime), 18, 17);
+    ctx.font = '13px "Courier New", monospace';
+    ctx.fillText(fire ? 'ALEV · UÇUŞ' : 'RUH · ATILMA', 18, 43);
+    ctx.strokeStyle = danger ? '#b35040' : '#a9a8a0';
+    ctx.strokeRect(18.5, 61.5, 126, 7);
+    ctx.fillStyle = danger ? '#ca6751' : fire ? '#c09177' : '#acbfc1';
+    ctx.fillRect(20, 63, 123 * spirit, 4);
+    ctx.fillRect(15, 62, 7, 1);
+    ctx.fillRect(141, 67, 7, 1);
+    ctx.fillStyle = '#d8d4cce0';
+    ctx.fillText('Düşme   ' + state.falls, 18, 79);
+    ctx.fillText('Kristal ' + state.level.crystalsBroken + '/' + state.level.totalCrystals, 18, 96);
     var found = state.level.secrets.filter(function (secret) { return secret.found; }).length;
-    if (found) {
-      ctx.font = '12px "Segoe UI", sans-serif';
-      ctx.fillStyle = '#ffda82';
-      ctx.fillText('Gizli töz  ' + found + '/' + state.level.secrets.length, 24, 118);
+    if (found) ctx.fillText('Töz     ' + found + '/' + state.level.secrets.length, 18, 113);
+    if (p.chain > 1) {
+      ctx.fillText('ZİNCİR ×' + p.chain, 18, 132);
+      ctx.fillRect(18, 148, 76 * clamp(p.chainTime / cfg.CHAIN_WINDOW, 0, 1), 1);
     }
-    if (state.player.chain > 1) {
-      ctx.fillStyle = '#ffdc91';
-      ctx.font = 'bold 14px "Segoe UI", sans-serif';
-      ctx.fillText('ZİNCİR ×' + state.player.chain, 24, 86);
-      ctx.fillRect(24, 106, 76 * state.player.chainTime / window.Game.Config.CHAIN_WINDOW, 2);
+    var boss = state.level.boss;
+    if (boss && boss.hp && p.x > 12020) {
+      var mid = this.width / 2;
+      var y = this.width < 600 ? 205 : 119;
+      ctx.textAlign = 'center';
+      ctx.fillText('ZİRVE BEKÇİSİ', mid, y);
+      var total = boss.home.hp || 12;
+      for (var i = 0; i < total; i++) {
+        ctx.fillStyle = i < boss.hp ? '#ba6753' : '#423739';
+        ctx.fillRect(mid - 108 + i * 216 / total, y + 18, 216 / total - 2, 4);
+      }
     }
-
-    // Compact fall & crystal counters beneath timer
-    ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = colors.hudMuted;
-    ctx.fillText('Düşme: ' + state.falls, 24, 46);
-    if (state.level && state.level.totalCrystals > 0) {
-      ctx.fillStyle = 'rgba(130, 248, 242, 0.85)';
-      ctx.fillText('Kristal: ' + state.level.crystalsBroken + '/' + state.level.totalCrystals, 24, 64);
-    }
-
     ctx.restore();
   };
 

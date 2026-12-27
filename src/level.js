@@ -11,156 +11,178 @@
 
   function cutHitsCircle(atk, x, y, radius) {
     var dx = Math.max(0, Math.abs(atk.cx - x) - (atk.halfSpan || 0));
-    return Math.hypot(dx, atk.cy - y) <= atk.radius + radius;
+    var dy = Math.max(0, Math.abs(atk.cy - y) - (atk.halfSpanY || 0));
+    return Math.hypot(dx, dy) <= atk.radius + radius;
   }
 
   function Level() {
     this.spawn = { x: 80, y: 484 };
+    // Quick F-key teleport lands directly at Zone IV (Kor Tapınağı / CP4, right in front of the Fire Core)
+    this.fireTrialSpawn = { x: 7328, y: -366 };
     this.killY = 760;
 
-    // 6-Zone redesigned parkour showcase (maps onto 4 atmospheric color/audio palettes 0..3)
+    // 6-Zone Kishotenketsu Journey: Wind Awakening -> Emerald Pogo & Claw -> Seal Hall -> Fire Temple -> Ember Canyon -> Summit Boss
     this.biomes = [
-      { id: 0, palette: 0, startX: -100, endX: 2250, name: 'UYANIŞ PİSTİ', sub: 'Bölge I · 2→4 Ayak & Kombo' },
-      { id: 1, palette: 0, startX: 2250, endX: 3560, name: 'POGO UÇURUMU', sub: 'Bölge II · Hava Kontrolü' },
-      { id: 2, palette: 1, startX: 3560, endX: 5050, name: 'PENÇE KULESİ', sub: 'Bölge III · Claw & Hava Kesiği' },
-      { id: 3, palette: 2, startX: 5050, endX: 6600, name: 'MÜHÜR ODASI', sub: 'Bölge IV · Kasırga & Rüzgar Kesiği' },
-      { id: 4, palette: 2, startX: 6600, endX: 10180, name: 'ZİNCİRLEME SINAV', sub: 'Bölge V · Final Kombosu' },
-      { id: 5, palette: 3, startX: 10180, endX: 12000, name: 'ZİRVE SUNAKI', sub: 'Bölge VI · Ruh Ağacı' }
+      { id: 0, palette: 0, startX: -100, endX: 2560, name: 'RÜZGARIN UYANIŞI', sub: 'Bölge I · Akış, Kombo & Bash' },
+      { id: 1, palette: 1, startX: 2560, endX: 5520, name: 'ZÜMRÜT UÇURUM & PENÇE KULESİ', sub: 'Bölge II · Pogo & Dikey Tırmanış' },
+      { id: 2, palette: 2, startX: 5520, endX: 7420, name: 'MÜHÜR SALONU', sub: 'Bölge III · Kasırga & Great Slash' },
+      { id: 3, palette: 2, startX: 7420, endX: 9380, name: 'KOR TAPINAĞI', sub: 'Bölge IV · Alev Çekirdeği, Katon & Kanatlar' },
+      { id: 4, palette: 2, startX: 9380, endX: 12160, name: 'ALEV KANYONU & GÖK YÜKSELİŞİ', sub: 'Bölge V · Kinetik Sentez' },
+      { id: 5, palette: 3, startX: 12160, endX: 13300, name: 'ZİRVE SUNAKI', sub: 'Bölge VI · Zirve Bekçisi & Ruh Ağacı' }
     ];
 
-    // Mathematically verified platforms (all gaps & claw shafts 100% reachable with generous margin)
+    // Mathematically verified platforms (clear sightlines, zero blind drops, generous reach margins)
     this.platformDefs = [
-      // === BÖLGE 1: UYANIŞ PİSTİ (0.6s 2->4 leg sprint runway + low jumps + first thin crystals) ===
-      { x: -40, y: 520, w: 1020, h: 200 },   // P0: 900px runway from spawn
-      { x: 1120, y: 485, w: 410, h: 235 },   // P1: gap 140, dy -35 (Thin Crystal #1)
-      { x: 1680, y: 465, w: 570, h: 255 },   // P2: gap 150, dy -20 (Thin Crystal #2 + CP1)
+      // === BÖLGE I: RÜZGARIN UYANIŞI (Ki · Safe Introduction) ===
+      { x: -40, y: 520, w: 960, h: 220 },    // P0: 840px 2->4 leg sprint runway
+      { x: 1080, y: 485, w: 460, h: 255 },   // P1: gap 160, dy -35 (3-hit combo & upward cut crystals)
+      { x: 1700, y: 460, w: 860, h: 280 },   // P2: gap 160, dy -25 (First walker + risk-free Bash over solid floor + CP1)
+      { x: 2240, y: 220, w: 150, h: 24 },    // P2b: Optional elevated Bash reward perch
 
-      // === BÖLGE 2: POGO UÇURUMU (1110px wide abyss crossed via 4 Pogo Spirit Cores) ===
-      { x: 3360, y: 310, w: 520, h: 410 },   // P3: landing sanctuary + CP2
+      // === BÖLGE II: ZÜMRÜT UÇURUM & PENÇE KULESİ (Sho · Verticality & Pogo) ===
+      // 4 ascending Pogo Spirit Cores over abyss (2770, 2990, 3210, 3435)
+      { x: 3040, y: 120, w: 130, h: 22 },    // P2_sec: High risk-reward shortcut above Pogo Abyss (Secret #1)
+      { x: 3640, y: 300, w: 625, h: 460 },   // P3: Pogo landing sanctuary + CP2 + safe Claw Shaft 1 floor
+      { x: 4056, y: -110, w: 44, h: 310 },   // P4: Left claw wall 1 (right=4100, bottom=200, 100px headroom)
+      { x: 4265, y: -20, w: 220, h: 780 },   // P5: Right claw wall 1 + mid rest ledge (inner=165px)
+      { x: 4265, y: -430, w: 44, h: 310 },   // P6: Left claw wall 2 (right=4309, bottom=-120, 100px headroom)
+      { x: 4474, y: -330, w: 420, h: 1090 }, // P7: Claw tower summit (inner=165px)
+      { x: 5015, y: -270, w: 110, h: 36 },   // P7b: Spore rest ledge below bridge
+      { x: 5190, y: -330, w: 360, h: 460 },  // P8: Bridge landing sanctuary (Updraft or Spore) + CP3
 
-      // === BÖLGE 3: PENÇE KULESİ (Mantis Claw inner width 165px + mid-air crystal slashes) ===
-      { x: 3836, y: -120, w: 44, h: 340 },   // P4: Left wall 1 (right=3880, bottom=220, 90px headroom)
-      { x: 4045, y: -30, w: 220, h: 750 },   // P5: Right wall 1 + mid rest ledge (inner=165px)
-      { x: 4045, y: -440, w: 44, h: 320 },   // P6: Left wall 2 (right=4089, bottom=-120, 90px headroom)
-      { x: 4254, y: -340, w: 460, h: 1060 }, // P7: Right summit (inner=165px)
-      { x: 4790, y: -260, w: 100, h: 40 }, // Optional spore rest ledge below bridge
-      { x: 4970, y: -320, w: 420, h: 420 },  // P8: Bridge to Seal Chamber (dash gap 256) + CP3
+      // === BÖLGE III: MÜHÜR SALONU (Sho+ · Charged Attacks & Combat) ===
+      { x: 5580, y: -330, w: 120, h: 36, crumble: true }, // P8c1: Crumble rhythm #1
+      { x: 5760, y: -330, w: 320, h: 460 },  // P8m: Thorn leap isle
+      { x: 6120, y: -330, w: 120, h: 36, crumble: true }, // P8c2: Crumble rhythm #2
+      { x: 6280, y: -330, w: 1160, h: 460 }, // P9: Grand Seal Hall (Spin cluster + Wing + Heavy Seal #1 + CP4)
+      { x: 7100, y: -640, w: 120, h: 160 },  // P9_top: Ceiling lintel above Heavy Seal Door #1
 
-      // === BÖLGE 4: MÜHÜR ODASI (Crystal cluster for Whirlwind Spin + Heavy Seal Door #1) ===
-      { x: 5390, y: -320, w: 1380, h: 420 }, // P9: Grand chamber floor (flush with P8)
-      { x: 6380, y: -620, w: 120, h: 150 },  // P10: Ceiling lintel above Heavy Seal Door #1
+      // === BÖLGE IV: KOR TAPINAĞI (Ten · Element Twist — Fire Core!) ===
+      { x: 7440, y: -330, w: 540, h: 460 },  // P10: Ceremonial Fire Core Sanctum (flush with P9)
+      { x: 7480, y: -480, w: 120, h: 22 },   // P10_wind: Optional side perch with Wind Core to switch back
+      { x: 7980, y: -230, w: 520, h: 360 },  // P10_safe: Safe floor under first Flame Wings flight introduction
+      { x: 8420, y: -450, w: 960, h: 580 },  // P11: Flame Wings landing + Ash Seal #1 + Ember Guardian + CP5
+      { x: 8740, y: -760, w: 120, h: 160 },  // P11_top: Ceiling lintel above Ash Seal #1
 
-      // === BÖLGE 5: ZİNCİRLEME FİNAL SINAVI (Sprint -> Ramp -> 2x Pogo -> Dash-Strike -> Claw -> Heavy Seal #2) ===
-      { x: 6770, y: -320, w: 240, h: 420 }, // Approach to timing trial
-      { x: 7010, y: -320, w: 120, h: 36, crumble: true },
-      { x: 7130, y: -320, w: 420, h: 420 }, // Thorn jump + sprint runway
-      { x: 7685, y: -375, w: 220, h: 220 },  // P12: Launch ramp (gap 135, dy -55)
-      // 2x Pogo Spirit Cores over abyss at (8120, -405) & (8355, -455)
-      { x: 8590, y: -440, w: 430, h: 240 },  // P13: Dash-strike crystal isle + CP5
-      { x: 9150, y: -790, w: 44, h: 275 },   // P14: Final left claw pillar (right=9194, bottom=-515)
-      { x: 9360, y: -670, w: 860, h: 520 },  // P15: Final right claw wall + Heavy Seal #2 arena (inner=166px)
-      { x: 9890, y: -970, w: 130, h: 150 },  // P16: Ceiling lintel above Heavy Seal Door #2
+      // === BÖLGE V: ALEV KANYONU & GÖK YÜKSELİŞİ (Ori Kinetic Synthesis) ===
+      // Wide Ember Chasm (Flame Wings + fuel-refilling Pogo Core #5 at 9800)
+      { x: 10020, y: -470, w: 190, h: 36 },  // P12: Mid-canyon ember rest islet
+      // Pogo Core #6 at 10490 + Wing enemy
+      { x: 10710, y: -500, w: 340, h: 420 }, // P13: Vertical Flame Chimney base (flush with P14Ra)
+      { x: 10840, y: -960, w: 44, h: 350 },  // P14L: Left chimney wall (right=10884, bottom=-610, 110px headroom)
+      { x: 10680, y: -1020, w: 130, h: 22 }, // P14_sec: High risk-reward Flight perch (Secret #2)
+      { x: 11050, y: -820, w: 370, h: 620 }, // P14Ra: Right chimney summit + sprint runway (inner=166px)
+      { x: 11420, y: -820, w: 130, h: 36, crumble: true }, // P14c: Final crumble bridge
+      { x: 11550, y: -820, w: 630, h: 620 }, // P15: Ash Seal #2 approach + CP6
+      { x: 11850, y: -1130, w: 120, h: 160 },// P15_top: Ceiling lintel above Ash Seal #2
 
-      // Two elevated shortcuts above the crystal cluster and the timing trial.
-      { x: 5480, y: -515, w: 94, h: 22 },
-      { x: 5740, y: -666, w: 105, h: 22 },
-      { x: 6020, y: -540, w: 95, h: 22 },
-      { x: 6850, y: -510, w: 90, h: 22 },
-      { x: 7100, y: -655, w: 90, h: 22 },
-      { x: 7380, y: -535, w: 85, h: 22 },
-
-      // === BÖLGE 6: ZİRVE SUNAKI (Spirit Tree Sanctuary) ===
-      { x: 10220, y: -670, w: 380, h: 320 }, // P17: Summit approach (flush with P15) + CP6
-      { x: 10560, y: -710, w: 620, h: 360 }  // P18: Ceremonial Spirit Tree dais (40px step)
+      // === BÖLGE VI: ZİRVE SUNAKI (Ketsu · Final Boss & Spirit Tree) ===
+      { x: 12180, y: -820, w: 1020, h: 520 } // P16: Grand Ceremonial Boss Arena & Golden Spirit Tree dais
     ];
 
-    this.updrafts = [{ x: 4715, y: -555, w: 70, h: 370 }];
-    this.thorns = [{ x: 7200, y: -345, w: 68, h: 25 }];
-    this.sporeDefs = [{ x: 4840, y: -260, radius: 22 }];
-    this.secretDefs = [{ x: 5792, y: -708 }, { x: 7145, y: -697 }];
+    this.updrafts = [
+      { x: 4920, y: -560, w: 80, h: 360 }
+    ];
+    this.thorns = [
+      { x: 5880, y: -355, w: 68, h: 25 },
+      { x: 11260, y: -845, w: 68, h: 25 }
+    ];
+    this.sporeDefs = [
+      { x: 5070, y: -270, radius: 22 }
+    ];
+    this.secretDefs = [
+      { x: 3105, y: 80 },    // Secret #1: High above Zone II Pogo Abyss
+      { x: 10745, y: -1062 } // Secret #2: High above Zone V Flame Chimney
+    ];
+    this.elementCoreDefs = [
+      { x: 7690, y: -386, element: 'fire' }, // Zone IV Ceremonial Fire Core
+      { x: 7540, y: -522, element: 'wind' }  // Optional Wind Core on side perch
+    ];
     this.enemyDefs = [
-      { kind: 'walker', x: 1830, y: 449, range: 38, hp: 1 },
-      { kind: 'wing', x: 5360, y: -408, range: 78, hp: 1 },
-      { kind: 'walker', x: 7460, y: -336, range: 58, hp: 1 },
-      { kind: 'boss', x: 10760, y: -749, range: 67, hp: 6 }
+      { kind: 'walker', x: 1890, y: 444, range: 48, hp: 1 },
+      { kind: 'wing', x: 6870, y: -425, range: 70, hp: 1 },
+      { kind: 'emberDummy', x: 9070, y: -474, range: 36, hp: 8 },
+      { kind: 'wing', x: 10400, y: -560, range: 75, hp: 2 },
+      { kind: 'boss', x: 12680, y: -862, range: 90, hp: 12 }
     ];
     this.orbDefs = [
-      { x: 890, y: 365 },
-      { x: 1070, y: 395 }
+      { x: 2150, y: 355 },
+      { x: 2330, y: 295 }
     ];
 
-    // Breakable Thin Spirit Crystals ('thin') & Heavy Seal Doors ('heavy') — 14 total
+    // Breakable Thin Spirit Crystals ('thin'), Heavy Seal Doors ('heavy'), & Fire-only Ash Seals ('ash')
     this.crystalDefs = [
-      // Zone 1: First thin barriers (3-hit combo / dash-strike)
-      { x: 1380, y: 375, w: 26, h: 110, kind: 'thin' },
-      { x: 1940, y: 355, w: 26, h: 110, kind: 'thin' },
-      // Zone 2: Aerial bonus crystal above Pogo Abyss
-      { x: 2795, y: 270, w: 24, h: 80, kind: 'thin' },
-      // Zone 3: Claw tower shaft crystals + summit barrier
-      { x: 3948, y: 40, w: 26, h: 90, kind: 'thin' },
-      { x: 4158, y: -255, w: 26, h: 90, kind: 'thin' },
-      { x: 4540, y: -450, w: 26, h: 110, kind: 'thin' },
-      // Zone 4: Multi-crystal cluster surrounding player (Whirlwind Spin!)
-      { x: 5720, y: -425, w: 24, h: 105, kind: 'thin' },
-      { x: 5775, y: -495, w: 24, h: 78, kind: 'thin' },
-      { x: 5835, y: -425, w: 24, h: 105, kind: 'thin' },
-      { x: 5895, y: -405, w: 24, h: 85, kind: 'thin' },
-      // Zone 4: Heavy Seal Door #1 (requires Heavy Spirit Blast or full Spin!)
-      { x: 6420, y: -470, w: 40, h: 150, kind: 'heavy' },
-      // Zone 5: Dash-strike barrier + final claw shaft crystal + Heavy Seal Door #2
-      { x: 8670, y: -550, w: 26, h: 110, kind: 'thin' },
-      { x: 9265, y: -640, w: 24, h: 82, kind: 'thin' },
-      { x: 9935, y: -820, w: 40, h: 150, kind: 'heavy' }
+      // Zone I: 3-hit combo barrier + overhead upward-cut bonus crystal
+      { x: 1290, y: 375, w: 26, h: 110, kind: 'thin' },
+      { x: 1410, y: 350, w: 26, h: 65, kind: 'thin' },
+      // Zone II: Aerial Pogo crystal + Claw shaft crystals + summit barrier
+      { x: 3100, y: 210, w: 24, h: 80, kind: 'thin' },
+      { x: 4168, y: 40, w: 26, h: 86, kind: 'thin' },
+      { x: 4378, y: -250, w: 26, h: 86, kind: 'thin' },
+      { x: 4720, y: -440, w: 26, h: 110, kind: 'thin' },
+      // Zone III: Spin crystal cluster + Heavy Seal Door #1
+      { x: 6470, y: -435, w: 24, h: 105, kind: 'thin' },
+      { x: 6530, y: -505, w: 24, h: 78, kind: 'thin' },
+      { x: 6590, y: -435, w: 24, h: 105, kind: 'thin' },
+      { x: 6650, y: -415, w: 24, h: 85, kind: 'thin' },
+      { x: 7140, y: -480, w: 40, h: 150, kind: 'heavy' },
+      // Zone IV: Fire-only Ash Seal #1 + piercing target crystal behind it
+      { x: 8780, y: -600, w: 40, h: 150, kind: 'ash' },
+      { x: 8890, y: -555, w: 26, h: 105, kind: 'thin' },
+      // Zone V: Overhead Flame Chimney Ash Seal (seals full 166px shaft) + Final Ash Seal #2 before Summit Boss
+      { x: 10884, y: -740, w: 166, h: 28, kind: 'ash' },
+      { x: 11890, y: -970, w: 40, h: 150, kind: 'ash' }
     ];
 
-    // Elastic Pogo Spirit Cores (bouncy air nodes refreshing Dash + Double Jump) — 6 total
+    // Elastic Pogo Spirit Cores (refresh Dash + Double Jump + Flame Wings fuel) — 6 total
     this.pogoOrbDefs = [
-      // Zone 2: Pogo Abyss chain (spacing 225-235px)
-      { x: 2455, y: 430 },
-      { x: 2680, y: 385 },
-      { x: 2910, y: 340 },
-      { x: 3145, y: 295 },
-      // Zone 5: Chained Final Trial (2x Pogo after ramp launch)
-      { x: 8120, y: -405 },
-      { x: 8355, y: -455 }
+      // Zone II: Ascending 4-core Pogo Abyss (spacing 210-225px)
+      { x: 2770, y: 420 },
+      { x: 2990, y: 375 },
+      { x: 3210, y: 330 },
+      { x: 3435, y: 285 },
+      // Zone V: Mid-flight Ember Canyon fuel-refill Pogo Cores
+      { x: 9800, y: -490 },
+      { x: 10490, y: -500 }
     ];
 
-    // Light Checkpoints across all 6 zones
+    // Light Checkpoints at every zone entrance (CP0..CP6)
     this.checkpointDefs = [
       { id: 0, x: 80, y: 520, active: true },
-      { id: 1, x: 2140, y: 465, active: false },
-      { id: 2, x: 3520, y: 310, active: false },
-      { id: 3, x: 5110, y: -320, active: false },
-      { id: 4, x: 6650, y: -320, active: false },
-      { id: 5, x: 8890, y: -440, active: false },
-      { id: 6, x: 10360, y: -670, active: false }
+      { id: 1, x: 2470, y: 460, active: false },
+      { id: 2, x: 3760, y: 300, active: false },
+      { id: 3, x: 5330, y: -330, active: false },
+      { id: 4, x: 7340, y: -330, active: false },
+      { id: 5, x: 9280, y: -450, active: false },
+      { id: 6, x: 12080, y: -820, active: false }
     ];
 
-    // Towering Golden Spirit Tree Sanctuary
+    // Towering Golden Spirit Tree Sanctuary at Zone VI Summit
     this.goal = {
-      x: 10840,
-      y: -830,
+      x: 12960,
+      y: -940,
       w: 62,
       h: 120
     };
 
     // Minimal diegetic stone rune hints embedded into the cavern background
     this.hints = [
-      { x: 230, y: 452, key: 'A · D', label: '0.6s KOŞ → 4 AYAK' },
-      { x: 680, y: 452, key: 'SPACE × 2', label: 'ZIPLA · ÇİFT ZIPLA' },
-      { x: 1270, y: 412, key: 'SOL TIK / J / X', label: "KES (3'LÜ KOMBO)" },
-      { x: 840, y: 305, key: 'E BASILI TUT → BIRAK', label: 'BASH · SAĞ YUKARI ↗', skill: 'bash' },
-      { x: 1675, y: 360, key: 'J · KES / SHIFT · GEÇ', label: 'NÖBETÇİ' },
-      { x: 2150, y: 382, key: 'SOL TIK / S + J', label: 'HAVADA POGO SEK', skill: 'pogo' },
-      { x: 3745, y: 235, key: 'DUVAR + SPACE', label: 'PENÇE · HAVADA KES' },
-      { x: 4755, y: -610, key: 'HAVA AKIMI', label: 'YÜKSEL · KÖPRÜYE GEÇ' },
-      { x: 4840, y: -205, key: 'SPORUN ÜSTÜNE İN', label: 'YÜKSEĞE SEK', skill: 'spore' },
-      { x: 5560, y: -395, key: 'SOL TIK BASILI / J BASILI', label: 'DÖNEN KASIRGA', skill: 'spin' },
-      { x: 6245, y: -395, key: 'SAĞ TIK BASILI / K BASILI', label: 'YÜKSELEN KESİK', skill: 'heavy' },
-      { x: 6940, y: -390, key: 'ÇÖKEN TAŞ', label: 'BEKLEMEDEN İLERLE' },
-      { x: 7234, y: -420, key: 'SPACE', label: 'DİKENLERİ AŞ' },
-      { x: 10470, y: -810, key: 'ZİRVE BEKÇİSİ', label: 'ATIŞLARI KES · ÇEKİRDEĞE VUR' },
-      { x: 8530, y: -515, key: 'DASH SIRASINDA J', label: 'ATILMA KESİĞİ', skill: 'dashStrike' }
+      { x: 240, y: 445, key: 'A · D', label: '0.6s KOŞ → 4 AYAK' },
+      { x: 660, y: 445, key: 'SPACE × 2', label: 'ZIPLA · ÇİFT ZIPLA' },
+      { x: 1200, y: 415, key: 'SOL TIK / W+TIK', label: "3'LÜ KOMBO · YUKARI KES" },
+      { x: 1840, y: 385, key: 'SOL TIK · SHIFT', label: 'NÖBETÇİ · YATAY DASH' },
+      { x: 2130, y: 290, key: 'E BASILI TUT → BIRAK', label: 'BASH · YUKARI FIRLA', skill: 'bash' },
+      { x: 2510, y: 390, key: 'HAVADA SOL TIK / S+TIK', label: 'POGO SEK · HAK YENİLE', skill: 'pogo' },
+      { x: 3980, y: 225, key: 'DUVAR + SPACE', label: 'PENÇE TIRMANIŞI' },
+      { x: 4955, y: -595, key: 'HAVA AKIMI', label: 'YÜKSEL · KÖPRÜYE GEÇ' },
+      { x: 5070, y: -215, key: 'SPORUN ÜSTÜNE İN', label: 'YÜKSEĞE SEK', skill: 'spore' },
+      { x: 6385, y: -405, key: 'SOL TIK BASILI', label: 'DÖNEN DİKENLİ KUYRUK', skill: 'spin' },
+      { x: 7010, y: -405, key: 'SAĞ TIK BASILI', label: 'GREAT SLASH · MÜHRÜ KIR', skill: 'heavy' },
+      { x: 7690, y: -460, key: 'ALEV ÇEKİRDEĞİ', label: 'DOKUN · KATON & KANATLAR' },
+      { x: 8180, y: -425, key: 'SPACE / W BASILI', label: 'ALEV KANATLARI · UÇ' },
+      { x: 8620, y: -525, key: 'SAĞ TIK BASILI (ALEV)', label: 'KATON ATEŞ TOPU · KÜL MÜHRÜ' },
+      { x: 10780, y: -570, key: 'W + SAĞ TIK · KANAT', label: 'YUKARI KATON · ALEV BACASI' },
+      { x: 12240, y: -900, key: 'ZİRVE BEKÇİSİ', label: 'KATON & KESİKLERLE YEN' }
     ];
 
     this.platforms = [];
@@ -168,6 +190,7 @@
     this.pogoOrbs = [];
     this.spores = [];
     this.orbs = [];
+    this.elementCores = [];
     this.checkpoints = [];
     this.totalCrystals = this.crystalDefs.length;
     this.crystalsBroken = 0;
@@ -255,6 +278,12 @@
     this.secrets = this.secretDefs.map(function (point) {
       return { x: point.x, y: point.y, found: false };
     });
+    this.elementCores = this.elementCoreDefs.map(function (core, idx) {
+      return {
+        id: idx, x: core.x, y: core.y, element: core.element,
+        radius: 20, state: 'ready', timer: 0, phase: idx * 1.7
+      };
+    });
     this.resetEncounters();
     this.learnedHints = {};
     for (i = 0; i < this.hints.length; i++) this.hints[i].opacity = 1;
@@ -313,11 +342,12 @@
 
     var i;
     var span = atk.halfSpan || 0;
+    var spanY = atk.halfSpanY || 0;
     // 1. Check Thin Spirit Crystals & Heavy Seal Doors
     for (i = 0; i < this.crystals.length; i++) {
       var cr = this.crystals[i];
       if (cr.broken) continue;
-      if (!circleIntersectsRect(atk.cx, atk.cy, atk.radius, cr.x - span, cr.y, cr.w + 2 * span, cr.h)) continue;
+      if (!circleIntersectsRect(atk.cx, atk.cy, atk.radius, cr.x - span, cr.y - spanY, cr.w + 2 * span, cr.h + 2 * spanY)) continue;
       if (cr.lastHitAttackId === atk.id && cr.lastHitPulse === player.attackHitPulse) continue;
 
       cr.lastHitAttackId = atk.id;
@@ -334,10 +364,31 @@
         cr.solid = false;
         this.crystalsBroken++;
         if (particles) {
-          particles.spawnBurst(cx, cy, 8, 90, 260, '#ffffff', 1.6, 3.2, 0.16, 0.35);
+          particles.spawnBurst(cx, cy, 8, 90, 260, player.element === 'fire' ? '#ffd166' : '#ffffff', 1.6, 3.2, 0.16, 0.35);
         }
         player.onAttackHit(cr, atk.type, camera, particles, callbacks);
         if (callbacks && callbacks.onCrystalBreak) callbacks.onCrystalBreak(false);
+      } else if (cr.kind === 'ash') {
+        // Ash/Ember Seal melts ONLY under fire attacks!
+        if (player.element === 'fire') {
+          cr.broken = true;
+          cr.solid = false;
+          this.crystalsBroken++;
+          if (particles) {
+            particles.spawnRing(cx, cy, 10, 74, 0.32, '#ff8a2b', 3.0);
+            particles.spawnBurst(cx, cy, 18, 110, 320, '#ffd166', 2.0, 4.2, 0.2, 0.45);
+          }
+          player.onAttackHit(cr, 'heavy', camera, particles, callbacks);
+          if (callbacks && callbacks.onCrystalBreak) callbacks.onCrystalBreak(true);
+        } else {
+          cr.deflectTimer = 0.30;
+          player.vx = -atk.dir * 185;
+          if (particles) {
+            particles.spawnCutSparks(cx - atk.dir * 14, atk.cy, -atk.dir, 0, false);
+          }
+          if (camera) camera.shake(2.2, 0.07);
+          if (callbacks && callbacks.onSealDeflect) callbacks.onSealDeflect();
+        }
       } else {
         // Heavy Seal Door requires charged Heavy Blast OR Whirlwind Spin
         if (atk.type === 'heavy' || atk.type === 'spin') {
@@ -359,9 +410,10 @@
       }
     }
 
-    // Only green cores accept the downward reach of an airborne mouse slash.
+    // Green pogo cores respond to airborne auto-pogo, downward pogo, and downward Great Slash.
     var auto = player.autoPogo && atk.kind === 'air' && !player.onGround;
-    if (!auto && atk.type !== 'pogo') return;
+    var downHeavy = atk.kind === 'heavy' && atk.aimY > 0 && !player.onGround;
+    if (!auto && !downHeavy && atk.type !== 'pogo') return;
     var center = player.getCenter();
     for (i = 0; i < this.pogoOrbs.length; i++) {
       var po = this.pogoOrbs[i];
@@ -381,6 +433,32 @@
       player.onAttackHit(po, 'pogo', camera, particles, callbacks);
       if (callbacks && callbacks.onPogoOrb) callbacks.onPogoOrb();
       break;
+    }
+  };
+
+  Level.prototype.checkElementCores = function (player, camera, particles, callbacks) {
+    if (!this.elementCores || !this.elementCores.length) return;
+    var c = player.getCenter();
+    for (var i = 0; i < this.elementCores.length; i++) {
+      var core = this.elementCores[i];
+      if (core.state !== 'ready' || player.element === core.element) continue;
+      if (Math.hypot(c.x - core.x, c.y - core.y) <= core.radius + 16) {
+        core.state = 'recharging';
+        core.timer = 0;
+        player.setElement(core.element);
+        if (particles) {
+          var isFire = core.element === 'fire';
+          particles.spawnRing(core.x, core.y, 10, 96, 0.38, isFire ? '#ff8a2b' : '#7cfaff', 3.4);
+          particles.spawnRing(core.x, core.y, 6, 58, 0.26, isFire ? '#fff6d6' : '#ffffff', 2.2);
+          particles.spawnBurst(core.x, core.y, 24, 90, 320, isFire ? '#ffd166' : '#9ff6ff', 2.0, 4.5, 0.24, 0.52);
+          if (isFire) {
+            particles.spawnBurst(core.x, core.y, 14, 140, 360, '#ff4818', 2.2, 4.2, 0.2, 0.44);
+          }
+        }
+        if (camera) camera.shake(5.2, 0.16);
+        if (callbacks && callbacks.onHitstop) callbacks.onHitstop(0.055);
+        if (callbacks && callbacks.onElementAbsorb) callbacks.onElementAbsorb(core.element);
+      }
     }
   };
 
@@ -428,6 +506,17 @@
       var sp = this.spores[i];
       sp.cooldown = Math.max(0, sp.cooldown - dt);
       sp.squash = Math.max(0, sp.squash - dt * 5);
+    }
+
+    for (i = 0; i < this.elementCores.length; i++) {
+      var ec = this.elementCores[i];
+      if (ec.state === 'recharging') {
+        ec.timer += dt;
+        if (ec.timer >= 2.2) {
+          ec.state = 'ready';
+          ec.timer = 0;
+        }
+      }
     }
 
     for (i = 0; i < this.orbs.length; i++) {

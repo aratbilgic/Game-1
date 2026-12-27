@@ -78,12 +78,32 @@
     this.attackComboWindow = 0;
     this.attackQueued = false;
     this.attackDir = 1;
+    this.attackAimY = 0;
     this.attackAir = false;
     this.attackId = this.attackId || 0;
     this.attackHitPulse = 0;
     this.activeAttack = null; // externally readable hitbox while active
     this.lastPogoBounceId = 0;
 
+    // Extensible Element System ('wind' default, 'fire' after absorbing Fire Core)
+    this.element = 'wind';
+    window.Game.Config.element = 'wind';
+    this.flying = false;
+    this.flightFuel = window.Game.Config.FIRE_FLIGHT_MAX;
+    this.flightEmberTimer = 0;
+    this.spinEmberTimer = 0;
+
+  };
+
+  Player.prototype.setElement = function (el) {
+    var cfg = window.Game.Config;
+    this.element = el === 'fire' ? 'fire' : 'wind';
+    cfg.element = this.element;
+    if (this.element === 'fire') {
+      this.flightFuel = cfg.FIRE_FLIGHT_MAX;
+    } else {
+      this.flying = false;
+    }
   };
 
   Player.prototype.extendChain = function (dash) {
@@ -197,6 +217,7 @@
     this.jumpCutApplied = true;
     this.dashAvailable = true; // Bash refreshes air dash!
     this.doubleJumpAvailable = true; // Bash also refreshes double jump!
+    this.flightFuel = cfg.FIRE_FLIGHT_MAX;
     this.bashMomentumTimer = cfg.BASH_MOMENTUM_TIME;
 
     // Subtle athletic stretch along launch (volume-preserving)
@@ -288,8 +309,11 @@
     var tap = !heavyTap && !this.bashing && !this.wallClinging && (tapMouse || input.attackPressed);
     // A dash in progress always takes priority over a held Shift modifier.
     var cyclone = tap && !tapMouse && this.dashTimer <= 0 && (input.shiftAttack || input.isShiftHeld());
-    var aimUp = tap && !tapMouse && moveY < 0 && !cyclone && this.dashTimer <= 0;
-    if (input.jumpPressed && !this.bashing && !(aimUp && !input.keys.Space)) {
+    var aimUp = tap && moveY < 0 && !cyclone && this.dashTimer <= 0;
+    var aimDown = tap && !this.onGround && moveY > 0 && !cyclone && this.dashTimer <= 0;
+    var heavyReleaseUp = this.chargeSource === 'heavy' && this.chargeReady && moveY < 0 &&
+      (input.heavyReleased || !input.isHeavyHeld());
+    if (input.jumpPressed && !this.bashing && !((aimUp || heavyReleaseUp) && !input.keys.Space)) {
       this.jumpBufferTimer = cfg.JUMP_BUFFER_TIME;
     }
 
@@ -327,7 +351,7 @@
       }
     }
 
-    // Dash trigger
+    // Dash trigger (horizontal or upward/diagonal-up; never dives downward)
     if (
       input.dashPressed && !cyclone &&
       !this.bashing &&
@@ -335,7 +359,7 @@
       this.dashCooldown <= 0 &&
       this.dashTimer <= 0
     ) {
-      var vertical = this.onGround && moveY > 0 ? 0 : moveY;
+      var vertical = moveY < 0 ? -1 : 0;
       var dir = moveX || (vertical ? 0 : this.facing);
       var length = Math.hypot(dir, vertical);
       this.dashDir = dir / length;
@@ -352,8 +376,8 @@
       this.dashAvailable = false;
       this.vx = this.dashDir * cfg.DASH_SPEED;
       this.vy = this.dashY * cfg.DASH_SPEED;
-      this.scaleX = 1.14;
-      this.scaleY = 0.88;
+      this.scaleX = vertical && !dir ? 0.88 : 1.14;
+      this.scaleY = vertical && !dir ? 1.14 : 0.88;
       this.bashMomentumTimer = 0;
       this.wallClinging = false;
       // Dash cancels any swing, buffered combo.
@@ -363,8 +387,9 @@
       this.activeAttack = null;
 
       var c = this.getCenter();
-      particles.spawnRing(c.x, c.y, 8, 42, 0.2, 'rgba(45, 245, 255, 0.75)', 2.5);
-      particles.spawnBurst(c.x, c.y, 8, 60, 200, '#9bfaff', 2, 3.5, 0.14, 0.28);
+      var isFireDash = this.element === 'fire';
+      particles.spawnRing(c.x, c.y, 8, 42, 0.2, isFireDash ? 'rgba(255, 138, 38, 0.85)' : 'rgba(45, 245, 255, 0.75)', 2.5);
+      particles.spawnBurst(c.x, c.y, 8, 60, 200, isFireDash ? '#ffd166' : '#9bfaff', 2, 3.5, 0.14, 0.28);
       camera.shake(2.4, 0.07);
       this.extendChain(true);
       if (callbacks && callbacks.onDash) callbacks.onDash();
@@ -376,7 +401,7 @@
         : this.chargeSource === 'mouse' ? input.mouseAttackReleased || !input.mouseDown
         : input.attackReleased || !input.isKeyAttackHeld();
       if (released) {
-        if (this.chargeReady) this._beginCut(this.chargeSource === 'heavy' ? 'heavy' : 'spin', moveX, callbacks, particles);
+        if (this.chargeReady) this._beginCut(this.chargeSource === 'heavy' ? 'heavy' : 'spin', moveX, callbacks, particles, moveY);
         this.cancelCharge();
       }
     }
@@ -384,11 +409,11 @@
       this.cancelCharge();
       this.chargeSource = 'heavy';
     } else if (tap && this.chargeSource !== 'heavy') {
-      var nextCut = this.dashTimer > 0 ? 'dashStrike' : !this.onGround && moveY > 0 ? 'pogo'
+      var nextCut = this.dashTimer > 0 ? 'dashStrike' : aimDown ? 'pogo'
         : cyclone ? 'spin' : aimUp ? 'uppercut' : this.onGround ? 'combo' : tapMouse ? 'mouseAir' : 'air';
       this.cancelCharge();
       if (!cyclone) this.chargeSource = tapMouse ? 'mouse' : 'key';
-      if (!this.attackActive || nextCut === 'dashStrike') this._beginCut(nextCut, moveX, callbacks, particles);
+      if (!this.attackActive || nextCut === 'dashStrike') this._beginCut(nextCut, moveX, callbacks, particles, moveY);
       else this.attackQueued = nextCut;
     }
     if (this.chargeSource) {
@@ -406,12 +431,20 @@
         this.vx = this.attackDir * (510 - 140 * spinPhase * spinPhase);
         if (!this.onGround && this.vy > 60) this.vy = 60;
         this.attackHitPulse = Math.min(2, Math.floor(this.attackTimer / 0.075));
+        if (this.element === 'fire' && particles) {
+          this.spinEmberTimer -= dt;
+          if (this.spinEmberTimer <= 0) {
+            this.spinEmberTimer = 0.024;
+            var scSpin = this.getCenter();
+            particles.spawnBurst(scSpin.x, scSpin.y, 3, 140, 290, '#ffd166', 1.5, 3.2, 0.14, 0.30);
+          }
+        }
       } else if (this.attackKind === 'heavy' && !this.onGround && this.attackTimer <= 0.10 && this.vy > 0) {
         this.vy = Math.min(this.vy, 70);
       }
       var chainAt = this.attackKind === 'spin' ? 0.82 : this.attackKind === 'heavy' ? 0.78 : 0.62;
       if (this.attackQueued && this.attackTimer >= this.attackDuration * chainAt) {
-        this._beginCut(this.attackQueued, moveX, callbacks, particles);
+        this._beginCut(this.attackQueued, moveX, callbacks, particles, moveY);
       } else if (this.attackTimer >= this.attackDuration) {
         this.attackActive = false;
         this.activeAttack = null;
@@ -428,6 +461,7 @@
 
     // Active dash
     if (this.dashTimer > 0) {
+      this.flying = false;
       this.dashTimer -= dt;
       this.vx = this.dashDir * cfg.DASH_SPEED;
       this.vy = this.dashY * cfg.DASH_SPEED;
@@ -442,7 +476,7 @@
           this.h,
           this.scaleX,
           this.scaleY,
-          'rgba(45, 245, 255, 0.42)'
+          this.element === 'fire' ? 'rgba(255, 118, 28, 0.46)' : 'rgba(45, 245, 255, 0.42)'
         );
       }
 
@@ -531,7 +565,7 @@
           this.scaleY = 1.12;
 
           var wx = this.lastWallDir > 0 ? this.x + this.w : this.x;
-          particles.spawnDust(wx, this.y + this.h * 0.5, kickDir, 8, '#a6dbe6');
+          particles.spawnDust(wx, this.y + this.h * 0.5, kickDir, 8, this.element === 'fire' ? '#ffb35c' : '#a6dbe6');
           if (callbacks && callbacks.onJump) callbacks.onJump(true);
         } else if (this.doubleJumpAvailable && !this._landingWithinBuffer(level)) {
           // Agile mid-air double jump (refreshed on ground, Bash, or Pogo Spirit Core)
@@ -543,8 +577,9 @@
           this.bashMomentumTimer = 0;
           this.scaleX = 0.88;
           this.scaleY = 1.14;
-          particles.spawnRing(this.x + this.w * 0.5, this.y + this.h, 6, 34, 0.22, '#99fff9', 2.2);
-          particles.spawnDust(this.x + this.w * 0.5, this.y + this.h, 0, 5, '#c8fffc');
+          var isFireDj = this.element === 'fire';
+          particles.spawnRing(this.x + this.w * 0.5, this.y + this.h, 6, 34, 0.22, isFireDj ? '#ff942e' : '#99fff9', 2.2);
+          particles.spawnDust(this.x + this.w * 0.5, this.y + this.h, 0, 5, isFireDj ? '#ffe3a3' : '#c8fffc');
           if (callbacks && callbacks.onJump) callbacks.onJump(false);
         }
       }
@@ -559,11 +594,6 @@
       ) {
         this.vy *= cfg.JUMP_CUT_MULT;
         this.jumpCutApplied = true;
-      }
-
-      if (!this.onGround && moveY > 0 && this.vy >= 0 && !this.attackActive && !this.inUpdraft &&
-          !this.bashing && !this.wallDir && !this.bashMomentumTimer) {
-        this.vy = Math.max(this.vy, cfg.DIVE_SPEED);
       }
 
       // Updraft wind column check (billows cloak & lifts player smoothly)
@@ -582,8 +612,32 @@
         }
       }
 
-      // Gravity (skipped while actively lifted inside an updraft)
-      if (!this.inUpdraft) {
+      // Fire Wings Flight (active when holding Jump in mid-air after apex or double-jump in 'fire' mode)
+      this.flying = false;
+      if (
+        this.element === 'fire' &&
+        !this.onGround &&
+        !this.bashing &&
+        !this.wallClinging &&
+        !this.ledge &&
+        input.isJumpHeld() &&
+        this.flightFuel > 0 &&
+        (!this.doubleJumpAvailable || this.vy > -140)
+      ) {
+        this.flying = true;
+        this.jumpCutApplied = true;
+        this.flightFuel = Math.max(0, this.flightFuel - dt);
+        this.vy = Math.max(cfg.FIRE_FLIGHT_MAX_UP, this.vy - cfg.FIRE_FLIGHT_ACCEL * dt);
+        this.flightEmberTimer -= dt;
+        if (this.flightEmberTimer <= 0 && particles) {
+          this.flightEmberTimer = 0.045;
+          var fc = this.getCenter();
+          particles.spawnBurst(fc.x - this.facing * 8, fc.y + 8, 2, 40, 120, '#ffd166', 1.4, 2.8, 0.16, 0.34);
+        }
+      }
+
+      // Gravity (skipped while actively lifted inside an updraft or flying with Flame Wings)
+      if (!this.inUpdraft && !this.flying) {
         var grav = cfg.GRAVITY;
         if (this.attackActive && this.attackKind === 'heavy' && !this.onGround && this.attackTimer <= 0.10 && this.vy >= 0) {
           grav *= 0.22;
@@ -682,12 +736,14 @@
       }
     }
 
-    // Refresh coyote, ground, dash, and landing squash
+    // Refresh coyote, ground, dash, flight fuel, and landing squash
     if (this.onGround) {
       this.coyoteTimer = cfg.COYOTE_TIME;
       if (!this.wasOnGround && this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(this.jumpBufferTimer, dt * 2);
       this.dashAvailable = true;
       this.doubleJumpAvailable = true;
+      this.flying = false;
+      this.flightFuel = Math.min(cfg.FIRE_FLIGHT_MAX, this.flightFuel + cfg.FIRE_FLIGHT_RECHARGE_RATE * dt);
       this.prevWallDir = 0;
       this.wallDir = 0;
       this.wallCoyoteTimer = 0;
@@ -801,7 +857,7 @@
     pogo: 0.17, dashStrike: 0.17, spin: 0.25, heavy: 0.24
   };
 
-  Player.prototype._beginCut = function (kind, moveX, callbacks, particles) {
+  Player.prototype._beginCut = function (kind, moveX, callbacks, particles, moveY) {
     // Keep the mouse source through the combo queue and after button release.
     this.autoPogo = kind === 'mouseAir' && !this.onGround;
     if (kind === 'mouseAir') kind = 'air';
@@ -810,6 +866,8 @@
     this.attackKind = kind;
     this.attackAir = !this.onGround;
     this.attackDir = (kind === 'dashStrike' && Math.sign(this.dashDir)) || moveX || this.facing;
+    this.facing = this.attackDir;
+    this.attackAimY = kind === 'heavy' ? (moveY < 0 ? -1 : (!this.onGround && moveY > 0) ? 1 : 0) : 0;
     this.attackPowerType = kind === 'spin' || kind === 'heavy' || kind === 'pogo' ? kind : 'light';
     this.attackDuration = cutDurations[kind];
     this.attackStartup = kind === 'dashStrike' ? 0 : 0.012;
@@ -820,19 +878,26 @@
     this.attackHitPulse = 0;
     this.attackId++;
     if (kind === 'spin') {
-      this.facing = this.attackDir;
       this.vx = this.attackDir * 510;
       if (!this.onGround && this.vy > 45) this.vy = 45;
     } else if (kind === 'heavy') {
-      this.facing = this.attackDir;
       if (!this.onGround && this.vy > 0) this.vy = Math.min(this.vy, 70);
+      if (this.element === 'fire' && callbacks && callbacks.onFireballLaunch) {
+        var fdx = this.attackAimY !== 0 ? 0 : this.attackDir;
+        var fdy = this.attackAimY;
+        var fcLaunch = this.getCenter();
+        callbacks.onFireballLaunch(fcLaunch.x + fdx * 28, fcLaunch.y + fdy * 24, fdx, fdy);
+      }
     }
     if (particles && this.onGround && (kind === 'heavy' || kind === 'combo3')) {
       var footX = this.x + this.w * 0.5;
       var footY = this.y + this.h;
       var isHeavy = kind === 'heavy';
-      particles.spawnDust(footX - this.attackDir * 4, footY, -this.attackDir, isHeavy ? 8 : 6, 'rgba(220, 238, 245, 0.85)');
-      particles.spawnDust(footX + this.attackDir * 8, footY, this.attackDir, isHeavy ? 5 : 4, 'rgba(255, 255, 255, 0.78)');
+      var isFireCut = this.element === 'fire';
+      particles.spawnDust(footX - this.attackDir * 4, footY, -this.attackDir, isHeavy ? 8 : 6,
+        isFireCut ? 'rgba(255, 168, 72, 0.88)' : 'rgba(220, 238, 245, 0.85)');
+      particles.spawnDust(footX + this.attackDir * 8, footY, this.attackDir, isHeavy ? 5 : 4,
+        isFireCut ? 'rgba(255, 240, 190, 0.85)' : 'rgba(255, 255, 255, 0.78)');
     }
     if (callbacks && callbacks.onAttack) callbacks.onAttack(kind);
   };
@@ -848,40 +913,57 @@
 
     var c = this.getCenter();
     var dir = this.attackDir;
+    var isFire = this.element === 'fire';
+    var reachScale = isFire ? 1.20 : 1.0;
     var ox = 0;
     var oy = 0;
     var radius = 36;
     var halfSpan = 0;
-    var damage = 1;
+    var halfSpanY = 0;
+    var damage = isFire ? 2 : 1;
 
     if (kind === 'combo1' || kind === 'combo2' || kind === 'air') {
-      ox = dir * 26;
-      radius = 36;
+      ox = dir * 30 * reachScale;
+      radius = 36 * reachScale;
     } else if (kind === 'combo3') {
-      ox = dir * 20;
-      radius = 52;
-      damage = 2;
+      ox = dir * 28 * reachScale;
+      radius = 52 * reachScale;
+      damage = isFire ? 3 : 2;
     } else if (kind === 'uppercut') {
-      oy = -32;
-      radius = 32;
+      oy = -32 * reachScale;
+      radius = 32 * reachScale;
     } else if (kind === 'dashStrike') {
-      ox = dir * 60;
-      radius = 13;
-      halfSpan = 53;
+      ox = dir * 60 * reachScale;
+      radius = 13 * reachScale;
+      halfSpan = 53 * reachScale;
     } else if (kind === 'pogo') {
-      oy = 28;
-      radius = 36;
+      oy = 28 * reachScale;
+      radius = 36 * reachScale;
     } else if (kind === 'spin') {
-      ox = dir * 6;
-      radius = 50;
-      damage = 1;
+      ox = dir * 6 * reachScale;
+      radius = 50 * reachScale;
+      damage = isFire ? 2 : 1;
     } else if (kind === 'heavy') {
-      // Wide instant C-crescent Great Slash arc wrapping from center to +114px forward & overhead
-      ox = dir * 56;
-      oy = -10;
-      radius = 42;
-      halfSpan = 16;
-      damage = 3;
+      if (this.attackAimY < 0) {
+        // Upward Great Slash: wide vertical sweep overhead
+        ox = 0;
+        oy = -56 * reachScale;
+        radius = 42 * reachScale;
+        halfSpanY = 16 * reachScale;
+      } else if (this.attackAimY > 0) {
+        // Downward Great Slash: wide vertical sweep underfoot
+        ox = 0;
+        oy = 56 * reachScale;
+        radius = 42 * reachScale;
+        halfSpanY = 16 * reachScale;
+      } else {
+        // Horizontal Great Slash: wide C-crescent arc wrapping forward & overhead
+        ox = dir * 56 * reachScale;
+        oy = -10 * reachScale;
+        radius = 42 * reachScale;
+        halfSpan = 16 * reachScale;
+      }
+      damage = isFire ? 5 : 3;
     }
 
     var cx = c.x + ox;
@@ -892,14 +974,16 @@
       type: this.attackPowerType,
       damage: damage,
       dir: dir,
+      aimY: this.attackAimY,
       halfSpan: halfSpan,
+      halfSpanY: halfSpanY,
       cx: cx,
       cy: cy,
       radius: radius,
       x: cx - radius - halfSpan,
-      y: cy - radius,
+      y: cy - radius - halfSpanY,
       w: 2 * (radius + halfSpan),
-      h: radius * 2
+      h: 2 * (radius + halfSpanY)
     };
   };
 
@@ -910,11 +994,16 @@
     var strong = type === 'heavy' || type === 'spin' || this.attackKind === 'combo3';
     var hitstop = type === 'heavy' ? 0.049 : strong ? 0.042 : 0.036;
     var great = this.attackKind === 'heavy';
-    var dy = great ? -0.22 : type === 'pogo' ? 1 : this.attackKind === 'uppercut' ? -1 : 0;
-    var dx = great ? this.attackDir * 0.975 : dy ? 0 : this.attackDir;
+    var aimY = great ? this.attackAimY : 0;
+    var dy = great ? (aimY !== 0 ? aimY : -0.22) : type === 'pogo' ? 1 : this.attackKind === 'uppercut' ? -1 : 0;
+    var dx = great ? (aimY !== 0 ? 0 : this.attackDir * 0.975) : dy ? 0 : this.attackDir;
     var sliceDx = dx;
     var sliceDy = dy;
-    if (great) { sliceDx = this.attackDir * 0.94; sliceDy = -0.34; }
+    if (great) {
+      if (aimY < 0) { sliceDx = this.attackDir * 0.30; sliceDy = -0.95; }
+      else if (aimY > 0) { sliceDx = this.attackDir * 0.30; sliceDy = 0.95; }
+      else { sliceDx = this.attackDir * 0.94; sliceDy = -0.34; }
+    }
     else if (this.attackKind === 'combo1' || this.attackKind === 'air') sliceDy = 0.22;
     else if (this.attackKind === 'combo2') sliceDy = -0.26;
     else if (this.attackKind === 'combo3') sliceDy = 0.08;
@@ -927,9 +1016,10 @@
       sliceDy = tx - pc.x;
       if (!sliceDx && !sliceDy) { sliceDx = dx; sliceDy = 0; }
     }
+    var isPogoOrb = !!(targetHitbox && targetHitbox.state === 'recharging');
     if (callbacks && callbacks.onHitstop) callbacks.onHitstop(hitstop);
     if (camera) camera.shake(strong ? 4.6 : 2.7, 0.084, dx, dy);
-    if (particles && type !== 'pogo') {
+    if (particles && !isPogoOrb && type !== 'pogo') {
       var hx = targetHitbox
         ? (targetHitbox.cx !== undefined ? targetHitbox.cx : targetHitbox.x + (targetHitbox.w || 0) * 0.5)
         : (this.activeAttack ? this.activeAttack.cx : this.x + this.w * 0.5);
@@ -944,16 +1034,27 @@
       if (callbacks && callbacks.onSpiritImpact) callbacks.onSpiritImpact(hx, hy, type, sliceDx, sliceDy);
     }
 
-    if (type === 'pogo') {
-      // Crisp pogo bounce refreshes dash & mid-air double jump
+    if (type === 'pogo' && !this.onGround) {
+      // Crisp pogo bounce refreshes dash, mid-air double jump, and Flame Wings fuel
       this.vy = -680;
       this.onGround = false;
       this.jumpCutApplied = true;
       this.dashAvailable = true;
       this.doubleJumpAvailable = true;
+      this.flightFuel = window.Game.Config.FIRE_FLIGHT_MAX;
       this.scaleX = 0.86;
       this.scaleY = 1.18;
       this.lastPogoBounceId = this.attackId;
+    } else if (great && aimY > 0 && !this.onGround) {
+      // Downward Great Slash impact in mid-air delivers a strong upward bounce & refreshes air skills
+      this.vy = -720;
+      this.onGround = false;
+      this.jumpCutApplied = true;
+      this.dashAvailable = true;
+      this.doubleJumpAvailable = true;
+      this.flightFuel = window.Game.Config.FIRE_FLIGHT_MAX;
+      this.scaleX = 0.85;
+      this.scaleY = 1.20;
     }
   };
 

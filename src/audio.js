@@ -64,6 +64,7 @@
     this.padOscs = [];
     this.slideGain = null;
     this.updraftGain = null;
+    this.flightGain = null;
     this.bashPulseGain = null;
 
     this.initialized = false;
@@ -71,6 +72,7 @@
     this._bulletTimeActive = false;
     this._wallSliding = false;
     this._inUpdraft = false;
+    this._flying = false;
     this._biome = 0;
     this._dripTimer = null;
     this._musicTimer = null;
@@ -172,6 +174,49 @@
       }
     }
     return this.muted;
+  };
+
+  // Separate from the suspended game mix so pause controls still respond.
+  AudioEngine.prototype.playMenu = function (confirm) {
+    if (this.muted || (!confirm && !this._menuContext)) return;
+    try {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      var ctx = this._menuContext || (this._menuContext = new AudioCtx());
+      if (ctx.state !== 'running') {
+        if (!confirm) return;
+        ctx.resume().catch(function () {});
+      }
+      var now = ctx.currentTime;
+      if (!confirm && now < this._nextHover) return;
+      this._nextHover = now + 0.095;
+      var gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(confirm ? 0.055 : 0.018, now + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (confirm ? 0.16 : 0.042));
+      if (confirm) {
+        var seal = ctx.createOscillator();
+        seal.frequency.setValueAtTime(148, now);
+        seal.frequency.exponentialRampToValueAtTime(47, now + 0.09);
+        seal.connect(gain);
+        seal.start(now);
+        seal.stop(now + 0.17);
+      }
+      if (!this._paper) {
+        this._paper = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.045), ctx.sampleRate);
+        var samples = this._paper.getChannelData(0);
+        for (var i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      }
+      var paper = ctx.createBufferSource();
+      paper.buffer = this._paper;
+      var band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = confirm ? 780 : 2600;
+      paper.connect(band);
+      band.connect(gain);
+      paper.start(now);
+    } catch (ignored) { /* Sound is optional. */ }
   };
 
   AudioEngine.prototype.playStartChime = function () {
@@ -517,6 +562,21 @@
     this.updraftGain.connect(this.sfxBus);
     upSrc.start();
 
+    // Flame Wings warm fiery wind & roar flight loop
+    var flSrc = ctx.createBufferSource();
+    flSrc.buffer = this.pinkBuffer;
+    flSrc.loop = true;
+    var flFilt = ctx.createBiquadFilter();
+    flFilt.type = 'bandpass';
+    flFilt.frequency.value = 340;
+    flFilt.Q.value = 0.9;
+    this.flightGain = ctx.createGain();
+    this.flightGain.gain.value = 0;
+    flSrc.connect(flFilt);
+    flFilt.connect(this.flightGain);
+    this.flightGain.connect(this.sfxBus);
+    flSrc.start();
+
     // Bash bullet-time warm sub heartbeat
     var pulseOsc = ctx.createOscillator();
     pulseOsc.type = 'sine';
@@ -619,6 +679,51 @@
       this.updraftGain.gain.cancelScheduledValues(now);
       this.updraftGain.gain.setTargetAtTime(active ? 0.26 : 0, now, 0.12);
     }
+  };
+
+  AudioEngine.prototype.setFlying = function (active) {
+    if (!this.initialized || !this.ctx || active === this._flying) return;
+    this._flying = active;
+    var now = this.ctx.currentTime;
+    if (this.flightGain) {
+      this.flightGain.gain.cancelScheduledValues(now);
+      this.flightGain.gain.setTargetAtTime(active ? 0.30 : 0, now, active ? 0.06 : 0.12);
+    }
+  };
+
+  AudioEngine.prototype.playElementAbsorb = function (element) {
+    if (!this.initialized || !this.ctx || this.muted) return;
+    var ctx = this.ctx;
+    var now = ctx.currentTime;
+    if (element === 'fire') {
+      // Surging flame ignition roar + warm resonant golden harmonic chord
+      this._combatNoise(220, 1450, 0.65, 0.36);
+      this._combatNoise(1800, 420, 0.52, 0.28, 0.04);
+      this._actionTone(110, 48, 0.34, 0.26);
+      var fireNotes = [293.66, 440.0, 587.33, 880.0];
+      for (var i = 0; i < fireNotes.length; i++) {
+        this._playPianoNote(fireNotes[i], now + i * 0.045, 0.11, 0.9, this.sfxBus);
+      }
+    } else {
+      this._combatNoise(620, 2600, 0.52, 0.24);
+      this._playPianoNote(587.33, now, 0.11, 0.75, this.sfxBus);
+      this._playPianoNote(880.0, now + 0.05, 0.10, 0.85, this.sfxBus);
+    }
+  };
+
+  AudioEngine.prototype.playFireballLaunch = function () {
+    if (!this._allowAction('fireball', 0.08, 0.30)) return;
+    // Naruto Katon flame burst: deep chest thump + surging fire roar + ember crackle
+    this._actionTone(148, 42, 0.38, 0.22);
+    this._combatNoise(260, 1350, 0.85, 0.24);
+    this._combatNoise(2400, 520, 0.68, 0.16, 0.02);
+  };
+
+  AudioEngine.prototype.playFireballExplode = function () {
+    if (!this._allowAction('fireboom', 0.08, 0.34)) return;
+    this._actionTone(132, 32, 0.44, 0.28);
+    this._combatNoise(980, 110, 0.96, 0.30);
+    this._combatNoise(3200, 460, 0.65, 0.18, 0.015);
   };
 
   // Soft earthy moss/stone footstep
@@ -971,16 +1076,18 @@
 
   AudioEngine.prototype.playAttack = function (kind) {
     var style = window.Game.Config.attackStyle;
+    var isFire = window.Game.Config.element === 'fire';
     var cyclone = kind === 'spin';
     var large = kind === 'heavy';
-    if (!this._allowAction('attack', 0.052, cyclone ? 0.30 : large ? 0.20 : 0.19)) return;
+    if (!this._allowAction('attack', 0.052, cyclone ? 0.30 : large ? 0.22 : 0.19)) return;
     var pitch = kind === 'combo2' ? 1.18 : kind === 'combo3' ? 0.79 : 1;
     var rising = kind === 'combo2' || kind === 'uppercut';
     if (cyclone) {
       for (var i = 0; i < 3; i++) {
-        this._combatNoise(style.sweepHz + i * 280, 410, 0.59, 0.10, i * 0.075);
-        this._combatNoise(560, 1850, 0.28, 0.075, i * 0.075 + 0.02);
+        this._combatNoise(style.sweepHz + i * 280, isFire ? 260 : 410, isFire ? 0.68 : 0.59, 0.10, i * 0.075);
+        this._combatNoise(isFire ? 320 : 560, isFire ? 1350 : 1850, 0.32, 0.075, i * 0.075 + 0.02);
       }
+      if (isFire) this._actionTone(115, 52, 0.22, 0.20);
     } else if (large) {
       // Instant razor-sharp Great Slash air/steel cleave + tight punchy sub thump
       var ctx = this.ctx;
@@ -988,24 +1095,25 @@
       var ring = ctx.createOscillator();
       var rg = ctx.createGain();
       ring.type = 'triangle';
-      ring.frequency.setValueAtTime(jitter(1680, 0.04), now);
-      ring.frequency.exponentialRampToValueAtTime(640, now + 0.085);
+      ring.frequency.setValueAtTime(jitter(isFire ? 1280 : 1680, 0.04), now);
+      ring.frequency.exponentialRampToValueAtTime(isFire ? 420 : 640, now + 0.09);
       rg.gain.setValueAtTime(0.0001, now);
       rg.gain.linearRampToValueAtTime(0.14, now + 0.003);
-      rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      rg.gain.exponentialRampToValueAtTime(0.0001, now + 0.10);
       ring.connect(rg);
       rg.connect(this.sfxBus);
       ring.start(now);
-      ring.stop(now + 0.105);
+      ring.stop(now + 0.11);
 
-      this._actionTone(158, 42, 0.36, 0.155);
-      this._combatNoise(5400, 1250, 0.92, 0.052);
-      this._combatNoise(3200, 420, 0.96, 0.135, 0.006);
-      this._combatNoise(680, 110, 0.74, 0.125, 0.005);
+      this._actionTone(isFire ? 142 : 158, isFire ? 36 : 42, isFire ? 0.40 : 0.36, 0.17);
+      this._combatNoise(isFire ? 3800 : 5400, isFire ? 780 : 1250, 0.92, 0.056);
+      this._combatNoise(isFire ? 2100 : 3200, isFire ? 260 : 420, 0.96, 0.145, 0.006);
+      this._combatNoise(isFire ? 480 : 680, 95, 0.78, 0.135, 0.005);
     } else {
       var peak = style.sweepHz * pitch;
       this._combatNoise(rising ? 380 : peak, rising ? peak : 210, 0.74, kind === 'dashStrike' ? 0.18 : 0.135);
-      this._combatNoise(style.snapHz * pitch, 1250, 0.51, 0.036, rising ? 0.046 : 0.019);
+      this._combatNoise(style.snapHz * pitch, isFire ? 780 : 1250, 0.51, 0.036, rising ? 0.046 : 0.019);
+      if (isFire) this._combatNoise(440, 145, 0.44, 0.11, 0.01);
       if (kind === 'combo3') this._combatNoise(870, 115, 0.54, 0.155, 0.02);
     }
   };

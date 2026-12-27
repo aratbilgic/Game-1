@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aether Leap</title>
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
   <canvas id="gameCanvas" aria-label="Aether Leap 2D Parkur Oyunu"></canvas>
@@ -25,27 +25,48 @@
 
   <button id="pauseBtn" class="mute-btn" type="button" aria-label="Duraklat" title="Duraklat (Esc)" hidden>Ⅱ</button>
   <dialog id="pauseMenu" aria-labelledby="pauseHeading">
-    <h2 id="pauseHeading">Mola</h2>
-    <p>A/D · Hareket &nbsp; Space · Çift zıplama<br>
-      Shift + yön · Dash &nbsp; S · Hızlı düşüş<br>
-      Sol tık / J / X · Kombo &nbsp; W + J · Yukarı<br>
-      Sol tık / J / X basılı tut, bırak · Kasırga<br>
-      Sağ tık / K basılı tut, bırak · Ağır çapraz kesik<br>
-      Yeşil çekirdekte havada sol tık veya S + J · Pogo<br>
-      Dash sırasında sol tık veya J · Atılma kesiği<br>
-      E + yön · Bash &nbsp; Duvara doğru bas · Kenara tutun</p>
-    <label><input type="checkbox" id="pauseSound" checked> Ses</label>
-    <label><input type="checkbox" id="ghostToggle" checked> En iyi koşunun izini göster</label>
-    <label><input type="checkbox" id="effectsToggle" checked> Dinamik ışık ve hava efektleri</label>
-    <button type="button" id="resumeBtn" class="primary-btn">DEVAM ET</button>
-    <button type="button" id="retryBtn">Parkuru yeniden başlat</button>
+    <section id="pauseRoot">
+      <h2 id="pauseHeading">DURAKLATILDI</h2>
+      <button id="resumeBtn">DEVAM ET</button>
+      <button id="retryBtn">YENİDEN BAŞLA</button>
+      <button data-page="controls">KONTROLLER</button>
+      <button data-page="settings">SES / AYARLAR</button>
+      <button id="fireTrialBtn">KOR TAPINAĞI · F</button>
+      <button data-home>ANA MENÜ</button>
+    </section>
+    <section id="controls" hidden>
+      <h2 id="keysHeading">KONTROLLER</h2>
+      <dl>
+        <dt>A / D</dt><dd>Hareket · Duvara yaslanarak tutun</dd>
+        <dt>Space</dt><dd>Çift zıplama · Alevde basılı tutarak uç</dd>
+        <dt>Shift</dt><dd>Yatay atılma · Sol tık ile atılma kesiği</dd>
+        <dt>Sol tık / J / X</dt><dd>Kombo · Basılı tut ve bırak, dönen kuyruk</dd>
+        <dt>W / S + saldırı</dt><dd>Yukarı / aşağı kesik</dd>
+        <dt>Havada sol tık</dt><dd>Yeşil çekirdekte pogo</dd>
+        <dt>Sağ tık / K</dt><dd>Basılı tut ve bırak, ağır kesik / Katon</dd>
+        <dt>E + yön</dt><dd>Bash</dd>
+        <dt>F / R</dt><dd>Kor Tapınağı / Yeniden başla</dd>
+        <dt>Esc / M</dt><dd>Duraklat / Sesi değiştir</dd>
+      </dl>
+      <button data-back>GERİ</button>
+    </section>
+    <section id="settings" hidden>
+      <h2 id="soundHeading">SES / AYARLAR</h2>
+      <label><input type="checkbox" id="pauseSound" checked>Oyun sesi</label>
+      <label><input type="checkbox" id="ghostToggle" checked>En iyi koşunun izi</label>
+      <label><input type="checkbox" id="effectsToggle" checked>Dinamik ışık ve hava efektleri</label>
+      <button data-back>GERİ</button>
+    </section>
   </dialog>
 
-  <!-- Live Title Screen (transparent over live animated cavern world) -->
-  <div id="titleOverlay" class="overlay title-overlay">
-    <h1 class="game-title">AETHER LEAP</h1>
-    <p class="game-subtitle">Ruh ışığını takip et, boşluğu aş</p>
-    <button id="startBtn" class="primary-btn" type="button">BAŞLA</button>
+  <div id="titleOverlay" class="overlay">
+    <section>
+      <h1>AETHER <span>LEAP</span></h1>
+      <button id="startBtn">OYUNA BAŞLA</button>
+      <button data-page="controls">KONTROLLER</button>
+      <button data-page="settings">SES / AYARLAR</button>
+    </section>
+    <footer>↑ ↓ &nbsp; SEÇ &nbsp;&nbsp; / &nbsp;&nbsp; ENTER &nbsp; ONAYLA</footer>
   </div>
 
   <!-- Completion & Score Screen -->
@@ -71,20 +92,21 @@
         </div>
       </div>
       <p id="newRecordBadge" class="record-badge hidden">YENİ REKOR</p>
-      <button id="restartBtn" class="primary-btn" type="button">TEKRAR OYNA</button>
+      <button id="restartBtn">TEKRAR OYNA</button>
+      <button data-home>ANA MENÜ</button>
     </div>
   </div>
 
   <!-- Bump the shared release number for CSS and scripts together. -->
-  <script src="src/config.js?v=33"></script>
-  <script src="src/input.js?v=33"></script>
-  <script src="src/audio.js?v=33"></script>
-  <script src="src/particles.js?v=33"></script>
-  <script src="src/camera.js?v=33"></script>
-  <script src="src/level.js?v=33"></script>
-  <script src="src/encounters.js?v=33"></script>
-  <script src="src/player.js?v=33"></script>
-  <script src="src/renderer.js?v=33"></script>
-  <script src="src/main.js?v=33"></script>
+  <script src="src/config.js?v=41"></script>
+  <script src="src/input.js?v=41"></script>
+  <script src="src/audio.js?v=41"></script>
+  <script src="src/particles.js?v=41"></script>
+  <script src="src/camera.js?v=41"></script>
+  <script src="src/level.js?v=41"></script>
+  <script src="src/encounters.js?v=41"></script>
+  <script src="src/player.js?v=41"></script>
+  <script src="src/renderer.js?v=41"></script>
+  <script src="src/main.js?v=41"></script>
 </body>
 </html>
