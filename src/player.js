@@ -120,7 +120,7 @@
   };
 
   Player.prototype.chargeProgress = function () {
-    return Math.min(1, this.chargeTime / (this.chargeSource === 'heavy' ? 0.4 : 0.64));
+    return Math.min(1, this.chargeTime / (this.chargeSource === 'heavy' ? window.Game.Config.HEAVY_CHARGE_TIME : 0.64));
   };
 
   Player.prototype.getCenter = function () {
@@ -613,6 +613,7 @@
       }
 
       // Fire Wings Flight (active when holding Jump in mid-air after apex or double-jump in 'fire' mode)
+      var wasFlying = this.flying;
       this.flying = false;
       if (
         this.element === 'fire' &&
@@ -622,7 +623,9 @@
         !this.ledge &&
         input.isJumpHeld() &&
         this.flightFuel > 0 &&
-        (!this.doubleJumpAvailable || this.vy > -140)
+        // Preserve jump impulse and keep the wings engaged once lift begins.
+        this.vy >= cfg.FIRE_FLIGHT_MAX_UP &&
+        (wasFlying || !this.doubleJumpAvailable || this.vy > -140)
       ) {
         this.flying = true;
         this.jumpCutApplied = true;
@@ -692,9 +695,10 @@
       }
     }
 
-    // Move & resolve AABB collisions (X then Y) including intact solid crystals / seal doors
+    // Move & resolve AABB collisions (X then Y) using O(1) spatial bucket query
     var prevVy = this.vy;
-    this._moveAndCollide(dt, level.platforms, level.crystals, callbacks);
+    var nearPlats = level.getNearbyPlatforms ? level.getNearbyPlatforms(this.x - 160, this.x + this.w + 160) : level.platforms;
+    this._moveAndCollide(dt, nearPlats, level.crystals, callbacks);
 
     // Bounce Spores interaction
     if (level.spores && !this.bashing) {
@@ -774,12 +778,12 @@
     } else {
       // Detect adjacent wall for Mantis Claw wall-slide & wall-jump (respects 80ms re-grab cooldown)
       this.prevWallDir = this.wallDir;
-      this.wallDir = this.wallRegrabTimer <= 0 ? this._detectWall(level.platforms) : 0;
+      this.wallDir = this.wallRegrabTimer <= 0 ? this._detectWall(nearPlats) : 0;
       if (this.wallDir && this.wallDir === moveX && moveY !== 1 &&
           this.vy >= 0 && !this.bashing && !this.attackActive && !this.dashTimer) {
         var edge = this.wallDir > 0 ? this.x + this.w : this.x;
-        for (var li = 0; li < level.platforms.length; li++) {
-          var ledgePlatform = level.platforms[li];
+        for (var li = 0; li < nearPlats.length; li++) {
+          var ledgePlatform = nearPlats[li];
           var lip = this.wallDir > 0 ? ledgePlatform.x : ledgePlatform.x + ledgePlatform.w;
           var depth = this.y + this.h - ledgePlatform.y;
           if (ledgePlatform.solid && Math.abs(edge - lip) <= cfg.WALL_DETECT_MARGIN &&
@@ -1217,14 +1221,25 @@
     var time = this.jumpBufferTimer;
     var gravity = cfg.GRAVITY * cfg.FALL_GRAVITY_MULT;
     var maxDrop = this.vy * time + 0.5 * gravity * time * time;
-    var surfaces = level.platforms.concat(level.crystals);
-    for (var i = 0; i < surfaces.length; i++) {
-      var p = surfaces[i];
-      var drop = p.y - feet;
-      if (p.solid === false || p.broken || drop < 0 || drop > maxDrop) continue;
-      var t = (Math.sqrt(this.vy * this.vy + 2 * gravity * drop) - this.vy) / gravity;
-      var x = this.x + this.vx * t;
+    var plats = level.getNearbyPlatforms ? level.getNearbyPlatforms(this.x - 140, this.x + this.w + 140) : level.platforms;
+    var i, p, drop, t, x;
+    for (i = 0; i < plats.length; i++) {
+      p = plats[i];
+      drop = p.y - feet;
+      if (p.solid === false || drop < 0 || drop > maxDrop) continue;
+      t = (Math.sqrt(this.vy * this.vy + 2 * gravity * drop) - this.vy) / gravity;
+      x = this.x + this.vx * t;
       if (x + this.w > p.x && x < p.x + p.w) return true;
+    }
+    if (level.crystals) {
+      for (i = 0; i < level.crystals.length; i++) {
+        p = level.crystals[i];
+        drop = p.y - feet;
+        if (p.solid === false || p.broken || drop < 0 || drop > maxDrop) continue;
+        t = (Math.sqrt(this.vy * this.vy + 2 * gravity * drop) - this.vy) / gravity;
+        x = this.x + this.vx * t;
+        if (x + this.w > p.x && x < p.x + p.w) return true;
+      }
     }
     return false;
   };

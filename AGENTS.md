@@ -41,7 +41,7 @@ Bu proje, atmosferik bir 2D parkur/aksiyon oyunudur. Saf JavaScript, HTML5 Canva
 
 Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır. ES modülü veya bundler varsaymayın. `index.html` içindeki yükleme sırası önemlidir:
 
-`config → input → audio → particles → camera → level → encounters → player → renderer → main`
+`config → input → audio → particles → camera → level → encounters → player → slashVfx → renderer → main`
 
 ## Dosyaların sorumlulukları
 
@@ -52,9 +52,10 @@ Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır
 | `src/config.js` | Fizik, hareket, Bash, kamera ve renk ayarları (`Game.Config`). |
 | `src/input.js` | Klavye/fare durumu, basma/bırakma olaylarını fizik adımına kadar saklama, odak kaybında giriş temizliği. |
 | `src/main.js` | Nesnelerin kurulumu, `title/playing/completed` durumları, oyun döngüsü, ses callback'leri, checkpoint, yeniden doğma ve sonuç ekranı. |
-| `src/encounters.js` | `Level` prototipine düşman, mermi, bölüm sonu karşılaşması ve gizli nesne yönetimini ekler. Düşman görselleri `assets/enemy_geodes.png` dosyasındadır. |
+| `src/encounters.js` | `Level` prototipine düşman, mermi, bölüm sonu karşılaşması ve gizli nesne yönetimini ekler. Hareketli düşmanlar ve bitkisel dikenler `renderer.js` içinde çizilir. |
 | `src/player.js` | Hareket ve saldırı durumları, çift zıplama, duvar ve kenar tutunması, zincir hız bonusu, dash, Bash, çarpışma ve saldırı hitbox'ları. |
 | `src/level.js` | Elle tanımlanmış parkur, bölge/palet verileri, platformlar, kristaller, pogo küreleri, checkpoint ve hedef; saldırı isabetlerinin çözümü. |
+| `src/slashVfx.js` | 18 karelik `assets/player/slash_water.png` ile normal, ağır, dash ve dönen su kesikleri. |
 | `src/renderer.js` | DPR uyumlu çizim, parallax/atmosfer, HUD, efektler ve karakter animasyonu. Varsayılan `USE_PROCEDURAL_SPIRIT = true`; karakterde IK ve Verlet zincirleri kullanılır. |
 | `src/camera.js` | Yumuşak takip, deadzone, önden bakış, zoom, sınırlar ve ekran sarsıntısı; ekran/dünya koordinat dönüşümü. |
 | `src/particles.js` | Parçacıklar, halkalar, toz ve hareket izleri. |
@@ -83,25 +84,23 @@ Dosyalar IIFE içinde tanımlanır ve ortak `window.Game` ad alanını kullanır
 | Pogo | Havada yeşil çekirdeğe sol tıkla vurunca otomatik sekme, takla ve turkuaz patlama tetiklenir. Aşağı + saldırı da pogo yapar. Sekme dash ve çift zıplamayı yeniler. |
 | Hızlı düşüş | Düşerken `S` veya aşağı ok. |
 | Mola | `Esc` veya duraklatma düğmesi. Ses, en iyi koşunun izi ve dinamik efektler menüden yönetilir. |
-| Dönen saldırı | Sol tık veya `J/X` ile hafif saldırı başlar. 0,42 sn basılı tutunca kuyruk uzayıp dikenlenir. Bırakınca üç vuruşlu Kasırga (`spin`) başlar. |
-| Ağır saldırı | Sağ tık veya `K` tuşunu 0,40 sn basılı tutup bırak. Erken bırakmak şarjı iptal eder. Ağır kesik (`heavy`) ve Kasırga mühürleri kırar. |
+| Dönen saldırı | Sol tık veya `J/X` ile hafif saldırı başlar. 0,64 sn basılı tutunca kuyruk uzayıp dikenlenir. Bırakınca üç vuruşlu Kasırga (`spin`) başlar. |
+| Ağır saldırı | Sağ tık veya `K` tuşunu 0,96 sn basılı tutup bırak. Erken bırakmak şarjı iptal eder. Ağır kesik (`heavy`) ve Kasırga mühürleri kırar. |
 | Bash | Uygun küre yakınında `E` veya sol tık basılı tutma; fare/WASD/oklarla nişan, bırakınca fırlatma. Sol tık, uygun Bash hedefi yokken saldırı işlevi görür. |
 | Yeniden başlatma | `R` tüm parkuru sıfırlar; bitiş ekranındaki düğme de yeni koşu başlatır. |
 | Ses / başlatma | `M` veya ses düğmesi; başlık ekranında `Enter`, `Space` veya BAŞLA. |
 
-Aktif parkur sırası: Uyanış Pisti → Pogo Uçurumu → Pençe Kulesi → Mühür Odası → Zincirleme Sınav → Zirve Sunakı. Altı bölge dört görsel/ses paletine eşlenir. Parkurda 14 kristal (ince engeller ve ağır mühürler), 6 pogo çekirdeği, başlangıç dahil 7 checkpoint ve bitişte Ruh Ağacı vardır.
-
-Parkurda iki Bash küresi, yukarı hava akımı, dikenler, zıplatıcı spor, çöken platform ve iki gizli nesne bulunur. İki kara devriyesi ve bir uçan düşman vardır. Koşuyu tamamlamak için bölüm sonu düşmanını yenip Ruh Ağacı'na ulaşın.
+Parkur Rüzgarın Uyanışı ile Zirve Sunakı arasında 10 bölgeden oluşur. 11 mühür, 44 pogo çekirdeği, 48 checkpoint ve 24 diken alanı vardır. Hareketli çimler, kuşlar, kor eğitimi, iki ara muhafız ve Zirve Bekçisi için kaynak `src/level.js` ve `src/encounters.js` dosyalarıdır.
 
 ## Ruh karakteri ve vuruş tepkileri
 
 - `src/renderer.js` uzun kulaklı, koyu gözlü ruhu mavi-beyaz ışımayla çizer. Baş ve kulaklar birlikte eğilir. Kulak ve kuyruk hareketi kare süresine göre hesaplanır.
-- `attackStyles.wind` beyaz-gümüş kesikleri ve ses parametrelerini tanımlar. Ağır kesiğin perspektif çizimi ve isabet alanı yaklaşık 38° ileri-yukarı ilerler. İsabette 36–49 ms duraklama, yönlü sarsıntı ve keskin kıvılcımlar kullanılır.
-- `src/audio.js` hareket ve saldırı efektlerini Web Audio ile sentezler. Efekt başına bekleme süresi ve kompresör kullanılır. Sekiz eşzamanlı efektin son iki yuvası isabetlere ayrılır.
+- v72’de ağır kesik yatay, yukarı veya aşağı yönelir. Dash kesiği tıklama konumunda söner. Kasırga su izi, dikenli kuyruğun açı ve yönünü paylaşır. Gövde ve dikenler suyun önünde çizilir. Düşük efekt modunda ikinci iz kapanır. Üç vuruşu ve şarj süresini `player.js` yönetir.
+- Web Audio, `assets/audio/sfx/` altındaki efektleri yükler. Normal kombo `slash_cut.wav` dosyasını üç farklı perdede çalar. Dosya yüklenemezse sentez kullanılır.
 
 ## Müzik
 
-- `assets/audio/` içindeki temalar bölge paletine göre seçilir. Uyanış Pisti ve Pogo Uçurumu `Adventure11.wav`, Pençe Kulesi `Adventure4.wav`, Mühür Odası ve Zincirleme Sınav `Adventure6.wav`, Zirve Sunakı `Adventure10.wav`, bitiş ekranı `Adventure2.wav` kullanır.
+- Bölge paletleri 0–3 sırasıyla `Adventure11.wav`, `Adventure4.wav`, `Adventure6.wav` ve `Adventure10.wav` kullanır. Bitiş teması `Adventure2.wav` dosyasıdır.
 - Aynı anda tek tema döngüde çalar. Geçişte önceki parça 0,45 sn içinde kısılır, yenisi 1,1 sn içinde kendi ses seviyesine yükselir. WAV testi için HTTP sunucusu kullanın. Doğrudan dosyadan açılışta veya ilk tema yüklenemezse prosedürel müzik devreye girer.
 
 ## Mağara görselleri

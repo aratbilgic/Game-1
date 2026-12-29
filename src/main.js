@@ -69,6 +69,7 @@
     var input = new window.Game.Input(canvas);
     var audio = new window.Game.AudioEngine();
     var particles = new window.Game.Particles();
+    var slashVfx = window.Game.SlashVfx ? new window.Game.SlashVfx() : null;
     var camera = new window.Game.Camera();
     var level = new window.Game.Level();
     var player = new window.Game.Player(level.spawn.x, level.spawn.y);
@@ -101,6 +102,7 @@
       player: player,
       camera: camera,
       particles: particles,
+      slashVfx: slashVfx,
       time: 0,
       runTime: 0,
       finishTime: 0,
@@ -116,8 +118,9 @@
     state.showGhost = true;
 
     function updateGhost() {
+      if (state.fireTrial) return;
       var ms = Math.round(state.runTime * 1000);
-      if (!frames.length || ms - frames[frames.length - 1][0] >= 65) {
+      if (frames.length < 4200 && (!frames.length || ms - frames[frames.length - 1][0] >= 110)) {
         frames.push([ms, Math.round(player.x), Math.round(player.y)]);
       }
       while (bestFrames[ghostIndex + 1] && bestFrames[ghostIndex + 1][0] <= ms) ghostIndex++;
@@ -153,6 +156,7 @@
         audio.playLand(impact);
       },
       onDash: function () {
+        if (slashVfx) slashVfx.clear();
         audio.playDash();
       },
       onBashRelease: function (comboIndex) {
@@ -170,7 +174,11 @@
         audio.playBounceSpore();
       },
       onAttack: function (kind) {
+        if (kind === 'dashStrike') renderer.beginDashCut(player);
         audio.playAttack(kind);
+        if (slashVfx && kind !== 'heavy' && kind !== 'spin' && kind !== 'dashStrike') {
+          slashVfx.spawn(player, kind, state.lowEffects);
+        }
       },
       onSpiritImpact: function (x, y, type, dx, dy) {
         renderer.showImpact(x, y, type, dx, dy);
@@ -221,11 +229,23 @@
       audio.unlock();
     }
 
-    function resetCourse() {
+    function resetCourse(fireTrial) {
+      state.fireTrial = fireTrial === true;
+      input.fireTrialPressed = false;
       pauseBtn.hidden = false;
       level.reset();
-      player.reset(level.spawn.x, level.spawn.y);
+      if (level.bounds) cfg.CAMERA_BOUNDS = level.bounds;
+      var spawn = state.fireTrial ? level.fireTrialSpawn : level.spawn;
+      if (state.fireTrial) {
+        var cpIdx = typeof level.fireTrialCheckpointId === 'number' ? level.fireTrialCheckpointId : 4;
+        var cp = level.checkpoints[cpIdx] || level.checkpoints[0];
+        cp.active = true;
+        cp.pulse = 1;
+        level.activeCheckpoint = { id: cp.id, x: spawn.x, y: spawn.y };
+      }
+      player.reset(spawn.x, spawn.y);
       particles.clear();
+      if (slashVfx) slashVfx.clear();
       camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
       state.runTime = 0;
       frames = [[0, player.x, player.y]];
@@ -244,57 +264,19 @@
       audio.setWallSliding(false);
       audio.setUpdraft(false);
       audio.setFlying(false);
-      currentBiome = 0;
+      audio.setChargeState('', 0, 0, false, player.element);
+      currentBiome = level.getBiomeIndex(player.x + player.w * 0.5);
       audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
-      renderer.showBiomeBanner(level.biomes[0].name, level.biomes[0].sub);
+      if (state.fireTrial) renderer.showBiomeBanner('KOR TAPINAĞI', 'Deneme · Rekor kaydedilmez');
+      else renderer.showBiomeBanner(level.biomes[0].name, level.biomes[0].sub);
       endOverlay.classList.add('hidden');
       input.consumeStepFlags();
     }
 
     function teleportToFireTrial() {
-      pauseBtn.hidden = false;
-      endOverlay.classList.add('hidden');
       titleOverlay.classList.add('hidden');
       state.mode = 'playing';
-      state.completed = false;
-      state.fadeAlpha = 0;
-      respawnState = 'none';
-      respawnTimer = 0;
-      hitstopTimer = 0;
-      accumulator = 0;
-      var sp = level.fireTrialSpawn;
-      // Activate CP4 (Zone IV Kor Tapınağı entrance)
-      var trialCp = level.checkpoints[4];
-      if (trialCp) {
-        trialCp.active = true;
-        trialCp.pulse = 1;
-        level.activeCheckpoint = { id: trialCp.id, x: sp.x, y: sp.y };
-      }
-      // Reset Zone IV-VI crystals & element cores cleanly so the Fire Temple run is fresh
-      for (var ci = 0; ci < level.crystals.length; ci++) {
-        if (level.crystals[ci].x >= 7400) {
-          level.crystals[ci].broken = false;
-          level.crystals[ci].solid = true;
-        }
-      }
-      for (var ei = 0; ei < level.elementCores.length; ei++) {
-        level.elementCores[ei].state = 'ready';
-        level.elementCores[ei].timer = 0;
-      }
-      level.resetOrbs();
-      level.resetEncounters();
-      player.reset(sp.x, sp.y);
-      particles.clear();
-      camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
-      audio.setBulletTime(false);
-      audio.setWallSliding(false);
-      audio.setUpdraft(false);
-      audio.setFlying(false);
-      currentBiome = level.getBiomeIndex(player.x + player.w * 0.5);
-      audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
-      renderer.showBiomeBanner('KOR TAPINAĞI', 'Bölge IV · Alev Çekirdeğini Yut');
-      input.consumeStepFlags();
-      input.fireTrialPressed = false;
+      resetCourse(true);
     }
 
     function beginPlay() {
@@ -318,6 +300,7 @@
       level.resetOrbs();
       level.resetEncounters();
       particles.clear();
+      if (slashVfx) slashVfx.clear();
       camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
       hitstopTimer = 0;
       accumulator = 0;
@@ -325,6 +308,7 @@
       audio.setWallSliding(false);
       audio.setUpdraft(false);
       audio.setFlying(false);
+      audio.setChargeState('', 0, 0, false, player.element);
     }
 
     function checkCheckpointsAndGoal() {
@@ -359,6 +343,8 @@
         ) {
           state.completed = true;
           state.mode = 'completed';
+          player.cancelCharge();
+          audio.setChargeState('', 0, 0, false, player.element);
           pauseBtn.hidden = true;
           state.finishTime = state.runTime;
           audio.setBulletTime(false);
@@ -366,7 +352,7 @@
           audio.playGoal();
 
           var isNewRecord = false;
-          if (state.bestTime === null || state.finishTime < state.bestTime) {
+          if (!state.fireTrial && (state.bestTime === null || state.finishTime < state.bestTime)) {
             state.bestTime = state.finishTime;
             saveBestTime(state.bestTime);
             frames.push([Math.round(state.finishTime * 1000), Math.round(player.x), Math.round(player.y)]);
@@ -384,6 +370,7 @@
           particles.spawnBurst(gx, gy, 36, 140, 420, '#88ffe4', 2.5, 5.5, 0.45, 0.95);
           camera.shake(6.5, 0.24);
 
+          endOverlay.querySelector('.end-title').textContent = state.fireTrial ? 'DENEME TAMAMLANDI' : 'PARKUR TAMAMLANDI';
           endTimeEl.textContent = formatTime(state.finishTime);
           endFallsEl.textContent = String(state.falls);
           endBestEl.textContent = state.bestTime !== null ? formatTime(state.bestTime) : '—';
@@ -398,14 +385,17 @@
 
     window.addEventListener('blur', function () {
       player.cancelCharge();
+      audio.setChargeState('', 0, 0, false, player.element);
       input.consumeStepFlags();
     });
 
     function togglePause() {
       player.cancelCharge();
+      audio.setChargeState('', 0, 0, false, player.element);
       if (state.mode !== 'playing') return;
       input.consumeStepFlags();
       input.resetPressed = false;
+      input.fireTrialPressed = false;
       if (pauseMenu.open) {
         if (pauseMenu.showModal) pauseMenu.close();
         else {
@@ -576,6 +566,8 @@
 
       // Live title screen: ambient cavern, glowing spores, breathing rays, waving cape
       if (state.mode === 'title') {
+        audio.setChargeState('', 0, 0, false, player.element);
+        audio.setOrchestraState({ mode: 'title', element: player.element, bossActive: false, bossPhase2: false });
         state.time += rawDt;
         level.update(rawDt, state.time, particles);
         particles.update(rawDt);
@@ -610,6 +602,8 @@
 
       // Completed screen: keep particles, tree, and cape alive calmly
       if (state.mode === 'completed') {
+        audio.setChargeState('', 0, 0, false, player.element);
+        audio.setOrchestraState({ mode: 'completed', element: player.element, bossActive: false, bossPhase2: false });
         state.time += rawDt;
         level.update(rawDt, state.time, particles);
         particles.update(rawDt);
@@ -685,13 +679,15 @@
         level.checkAttackHits(player, camera, particles, callbacks);
         level.updateEncounters(cfg.FIXED_DT, player, camera, particles, callbacks);
         particles.update(cfg.FIXED_DT);
-        if (!player.hitHazard && player.y <= level.killY) checkCheckpointsAndGoal();
+        if (slashVfx) slashVfx.update(cfg.FIXED_DT);
+        var curKillY = level.getKillY ? level.getKillY(player.x + player.w * 0.5) : level.killY;
+        if (!player.hitHazard && player.y <= curKillY) checkCheckpointsAndGoal();
 
         // Consume latched edge inputs once processed by a physics step
         input.consumeStepFlags();
         stepped = true;
         accumulator -= cfg.FIXED_DT;
-        if (hitstopTimer > 0 || state.completed || player.hitHazard || player.y > level.killY) {
+        if (hitstopTimer > 0 || state.completed || player.hitHazard || player.y > curKillY) {
           accumulator = 0;
           break;
         }
@@ -700,8 +696,37 @@
       audio.setWallSliding(player.wallSliding && !player.bashing);
       audio.setUpdraft(player.inUpdraft && !player.bashing);
       audio.setFlying(player.flying && !player.bashing);
+      audio.setChargeState(
+        player.bashing ? '' : player.chargeSource,
+        player.chargeTime,
+        player.chargeProgress(),
+        player.chargeReady,
+        player.element
+      );
+      var bossObj = level.boss;
+      var bossMaxHp = bossObj && bossObj.home ? bossObj.home.hp : 24;
+      var bossTriggerX = level.bossArenaX || 12020;
+      var activeGuardian = null;
+      if (bossObj && bossObj.hp > 0 && player.x > bossTriggerX) {
+        activeGuardian = bossObj;
+      } else if (level.enemies) {
+        for (var gi = 0; gi < level.enemies.length; gi++) {
+          var ge = level.enemies[gi];
+          if (ge.kind === 'miniboss' && ge.hp > 0 && Math.abs(player.x - ge.home.x) < 580) {
+            activeGuardian = ge;
+            break;
+          }
+        }
+      }
+      var gMaxHp = activeGuardian && activeGuardian.home ? activeGuardian.home.hp : bossMaxHp;
+      audio.setOrchestraState({
+        mode: 'playing',
+        element: player.element,
+        bossActive: !!activeGuardian,
+        bossPhase2: !!(activeGuardian && activeGuardian.hp <= Math.ceil(gMaxHp * 0.5))
+      });
 
-      // Zone / Biome detection -> smooth 4-palette audio crossfade + 6-zone banner
+      // Zone / Biome detection -> smooth 4-palette audio crossfade + multi-act banner
       var bIdx = level.getBiomeIndex(player.x + player.w * 0.5);
       if (bIdx !== currentBiome) {
         currentBiome = bIdx;
@@ -720,7 +745,8 @@
       }
 
       // Trigger 0.25s fade respawn on falling into abyss OR touching thorny brambles
-      if (!state.completed && (player.y > level.killY || player.hitHazard)) {
+      var fallKillY = level.getKillY ? level.getKillY(player.x + player.w * 0.5) : level.killY;
+      if (!state.completed && (player.y > fallKillY || player.hitHazard)) {
         player.bashing = false;
         player.bashOrb = null;
         player.hitHazard = false;
@@ -729,6 +755,8 @@
         audio.setWallSliding(false);
         audio.setUpdraft(false);
         audio.setFlying(false);
+        player.cancelCharge();
+        audio.setChargeState('', 0, 0, false, player.element);
         audio.playRespawn();
         respawnState = 'fadeOut';
         respawnTimer = 0;

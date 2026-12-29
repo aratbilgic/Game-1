@@ -126,7 +126,6 @@
       jump: this._loadImage('assets/player/jump.png?v=4')
     };
     this._farCave = this._loadImage('assets/bg_far_cave.png');
-    this._enemyAtlas = this._loadImage('assets/enemy_geodes.png');
     this._midCave = this._loadImage('assets/bg_mid_silhouettes.png');
     this._stonePattern = null;
     var self = this;
@@ -245,6 +244,9 @@
       // Procedural energy afterimages (Dash / Bash / Flip)
       ghosts: [],
       ghostTimer: 0,
+      // Full-charge Heavy (Great Slash) billowing aura motion trail
+      heavyAuraTrail: [],
+      heavyAuraTrailTimer: 0,
       // Element transformation state (~0.35s smooth morph & burst)
       elementMorph: 0,
       morphFlash: 0,
@@ -398,8 +400,35 @@
     }
   };
 
-  Renderer.prototype._buildPlatformCache = function (platforms) {
+  // Keep the entire resting flock clear of tutorial text and seal doors.
+  function perchOffset(p, hints, seals) {
+    var best = null, score = Infinity;
+    for (var x = 96; x <= p.w - 100; x += 12) {
+      var center = p.x + x + 40;
+      var blocked = hints.some(function (hint) {
+        var width = Math.max(88, Math.max(hint.key.length, hint.label.length) * 6.8 + 26);
+        return Math.abs(hint.y - (p.y - 73)) < 50 && Math.abs(hint.x - center) < width / 2 + 65;
+      }) || seals.some(function (seal) {
+        return Math.abs(center - seal.x - seal.w / 2) < 80 + seal.w / 2 &&
+          p.y - 73 >= seal.y && p.y - 73 <= seal.y + seal.h;
+      });
+      var distance = Math.abs(x - p.w * 0.55);
+      if (!blocked && distance < score) {
+        best = x;
+        score = distance;
+      }
+    }
+    return best;
+  }
+
+  Renderer.prototype._buildPlatformCache = function (platforms, hints, seals) {
     if (this._platformCache && this._platformCache.count === platforms.length) {
+      if (this._platformCache.source !== platforms) {
+        this._platformCache.source = platforms;
+        this._grass.forEach(function (g) { g.regrow = g.vel = 0; g.angle = g.baseAngle; });
+        this._birds.forEach(function (b) { b.age = -1; });
+        this._ambientDust.length = 0;
+      }
       return;
     }
 
@@ -411,7 +440,6 @@
       // Subtle organic stone notches along sides/bottom (never shifts walkable top edge)
       var topCracks = [];
       var mossTufts = [];
-      var crystals = [];
       var innerFacets = [];
       var bottomJags = [];
 
@@ -432,34 +460,6 @@
             dx: (rand() - 0.5) * 10
           });
         }
-      }
-
-      // Small glowing crystals on edges and top corners
-      var crystalCount = Math.max(1, Math.min(4, Math.floor(p.w / 140)));
-      for (var c = 0; c < crystalCount; c++) {
-        if (rand() > 0.25) {
-          crystals.push({
-            x: p.x + 22 + rand() * Math.max(10, p.w - 44),
-            y: p.y + (rand() > 0.65 ? p.h : 0),
-            hanging: false,
-            h: 8 + rand() * 14,
-            w: 4 + rand() * 5,
-            tilt: (rand() - 0.5) * 0.45,
-            phase: rand() * Math.PI * 2
-          });
-        }
-      }
-      // Make last crystal hang under tall floating platforms
-      if (p.h < 220 && p.w > 180) {
-        crystals.push({
-          x: p.x + 40 + rand() * (p.w - 80),
-          y: p.y + p.h - 2,
-          hanging: true,
-          h: 10 + rand() * 16,
-          w: 5 + rand() * 5,
-          tilt: (rand() - 0.5) * 0.3,
-          phase: rand() * Math.PI * 2
-        });
       }
 
       // Inner stone facet polygons for carved silhouette depth
@@ -558,7 +558,6 @@
         p: p,
         topCracks: topCracks,
         mossTufts: mossTufts,
-        crystals: crystals,
         innerFacets: innerFacets,
         leftEdge: leftEdge,
         rightEdge: rightEdge,
@@ -573,31 +572,46 @@
     // Clustered organic fern/grass tufts + tiny bioluminescent cave mushrooms on walkable tops
     this._grass = [];
     this._mushrooms = [];
+    this._birds = [];
+    var birdRand = mulberry32(71821), flockCount = 0;
     var gRand = mulberry32(881231);
     for (i = 0; i < platforms.length; i++) {
       var gp = platforms[i];
-      if (gp.w < 80) continue;
-      for (var gx = gp.x + 18; gx < gp.x + gp.w - 18; gx += 26 + gRand() * 28) {
-        if (gRand() > 0.28) {
-          // Cluster of 3-4 varied curved blades radiating from one natural root
-          var blades = 3 + Math.floor(gRand() * 2);
+      if (gp.crumble || gp.w < 80) continue;
+      var perch = gp.w >= 200 ? perchOffset(gp, hints, seals) : null;
+      entries[i].perch = perch;
+      if (perch !== null) {
+        var species = flockCount++ % 3;
+        for (var k = 0; k < 3 + (i % 2); k++) {
+          this._birds.push({
+            x: gp.x + perch + k * 24 + birdRand() * 8, y: gp.y - 73,
+            phase: birdRand() * 6, speed: 118 + birdRand() * 102, age: -1,
+            size: 0.96 + birdRand() * 0.28, dir: k % 2 ? 1 : -1, type: species, index: k
+          });
+        }
+      }
+      for (var gx = gp.x + 8; gx < gp.x + gp.w - 8; gx += 10 + gRand() * 14) {
+        if (gRand() > 0.12) {
+          // Cluster of varied curved blades radiating from one natural root
+          var blades = 4 + Math.floor(gRand() * 3);
+          var height = 12 + 15 * (0.5 + 0.5 * Math.sin(gx * 0.053)) + gRand() * 12;
           for (var b = 0; b < blades; b++) {
             var spread = ((b / (blades - 1)) - 0.5) * 0.65 + (gRand() - 0.5) * 0.16;
             this._grass.push({
               x: gx + (gRand() - 0.5) * 5,
               y: gp.y,
-              h: 9 + gRand() * 13,
+              h: height * (0.55 + gRand() * 0.55), regrow: 0,
               baseAngle: spread,
               angle: spread,
               vel: 0,
               glow: gRand() > 0.62,
               phase: gRand() * Math.PI * 2,
-              width: 1.4 + gRand() * 1.1
+              width: 2 + gRand() * 2.8
             });
           }
         }
         // Occasional tiny glowing mushroom pair
-        if (gRand() > 0.80) {
+        if (gRand() > 0.91) {
           this._mushrooms.push({
             x: gx + 10,
             y: gp.y,
@@ -648,6 +662,7 @@
     }
 
     this._platformCache = {
+      source: platforms,
       count: platforms.length,
       entries: entries
     };
@@ -1658,8 +1673,8 @@
       tHeadY += heavyTension * 1.6;
       tArch -= heavyTension * 2.6;
       tHeadTilt += heavyTension * 0.18;
-      tFlX = lerp(tFlX, tChestX - 3.5 + vib, heavyTension * 0.9);
-      tFlY = lerp(tFlY, tChestY + 5.5, heavyTension * 0.9);
+      tFlX = lerp(tFlX, tChestX + 10.5 + vib, 0.45 + heavyTension * 0.5);
+      tFlY = lerp(tFlY, tChestY + 6.5, 0.45 + heavyTension * 0.5);
       tFrX = lerp(tFrX, tChestX + 5.5, heavyTension * 0.65);
       tFrY = lerp(tFrY, tChestY + 6.5, heavyTension * 0.65);
     } else if (player.chargeSource && !player.attackActive) {
@@ -1805,6 +1820,8 @@
       jc.tailTrail.length = 0;
       sp.flipArc.length = 0;
       sp.ghosts.length = 0;
+      sp.heavyAuraTrail.length = 0;
+      sp.heavyAuraTrailTimer = 0;
     }
 
     // Compute world-space rest directions & aerodynamic forces for ears and tail
@@ -2070,6 +2087,31 @@
     for (j = sp.ghosts.length - 1; j >= 0; j--) {
       sp.ghosts[j].life += dt;
       if (sp.ghosts[j].life >= sp.ghosts[j].dur) sp.ghosts.splice(j, 1);
+    }
+
+    // 12b. Full-charge Heavy (Great Slash) billowing wave aura motion trail (~25ms sampling, max 6-7)
+    if (player.chargeSource === 'heavy' && player.chargeReady && !player.attackActive) {
+      sp.heavyAuraTrailTimer -= dt;
+      var maxAuraSamples = state.lowEffects ? 3 : 6;
+      if (sp.heavyAuraTrailTimer <= 0) {
+        sp.heavyAuraTrailTimer = 0.025;
+        var auraSamplePos = this._spiritToWorld((sp.chestX + sp.hipX) * 0.5, (sp.chestY + sp.hipY) * 0.5);
+        sp.heavyAuraTrail.push({
+          x: auraSamplePos.x,
+          y: auraSamplePos.y,
+          life: 0,
+          dur: 0.22,
+          phase: this._realTime
+        });
+        while (sp.heavyAuraTrail.length > maxAuraSamples) sp.heavyAuraTrail.shift();
+      }
+      for (j = sp.heavyAuraTrail.length - 1; j >= 0; j--) {
+        sp.heavyAuraTrail[j].life += dt;
+        if (sp.heavyAuraTrail[j].life >= sp.heavyAuraTrail[j].dur) sp.heavyAuraTrail.splice(j, 1);
+      }
+    } else if (sp.heavyAuraTrail.length > 0 || sp.heavyAuraTrailTimer !== 0) {
+      sp.heavyAuraTrail.length = 0;
+      sp.heavyAuraTrailTimer = 0;
     }
 
     // Tick footstep expanding mini rings
@@ -3221,11 +3263,24 @@
     }
     bctx.restore();
 
-    // --- 3. Composite Procedural Flame Wings (behind spirit when in 'fire' mode) & Offscreen Buffer ---
+    // --- 3. Composite Procedural Flame Wings (behind spirit), Heavy Charge Back Aura & Offscreen Buffer ---
     if (sp.wingOpen > 0.01) {
       drawFlameWings(ctx, wingAnchorX, wingAnchorY, sp, player, this._realTime, this._lowEffects);
     }
 
+    if (player.chargeSource === 'heavy' && !player.attackActive) {
+      drawHeavyChargeBack(ctx, sp, player, bufCx, bufCy, this._realTime, this._lowEffects);
+    }
+
+    if (spinning && window.Game.SlashVfx && window.Game.SlashVfx.drawSpinWake) {
+      var spinTime = (player.attackTimer - player.attackStartup) / (player.attackDuration - player.attackStartup);
+      var wakeScale = player.element === 'fire' ? 1.16 : 1;
+      ctx.save();
+      ctx.translate(player.x + player.w / 2, player.y + player.h / 2);
+      ctx.scale(player.attackDir * wakeScale, wakeScale);
+      window.Game.SlashVfx.drawSpinWake(ctx, spinTime, spinTailAngle(sp), this._lowEffects);
+      ctx.restore();
+    }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = highEnergy ? 0.24 : 0.16;
@@ -3245,8 +3300,12 @@
     ctx.drawImage(this._spiritBuf, bufCx - 64, bufCy - 64, 128, 128);
     if (spinning) drawSpinThornTail(ctx, sp, player, this._lowEffects);
 
-    if (player.chargeSource && player.chargeTime >= 0.09) drawCharge(ctx, player, this._lowEffects);
-    if (player.attackActive) drawWindCut(ctx, player, this._lowEffects);
+    if (player.chargeSource === 'heavy' && !player.attackActive) {
+      drawHeavyChargeFront(ctx, sp, player, bufCx, bufCy, this._realTime, this._lowEffects);
+    } else if (player.chargeSource && player.chargeTime >= 0.09) {
+      drawSpinCharge(ctx, player, this._lowEffects);
+    }
+    if (player.attackActive) drawWindCut(ctx, player, this._lowEffects, this._dashCut);
     if (sp.impact) {
       var hit = sp.impact;
       var style = window.Game.Config.attackStyle;
@@ -3491,6 +3550,10 @@
   }
 
   // Outward orbital luminous thorny tail band drawn cleanly OUTSIDE the spinning spirit body (zero dark outline).
+  function spinTailAngle(sp) {
+    return (sp.wheelTurn || 0) * 1.12;
+  }
+
   function drawSpinThornTail(ctx, sp, p, lowEffects) {
     var style = window.Game.Config.attackStyle;
     var isFire = p.element === 'fire';
@@ -3504,7 +3567,7 @@
     var dir = p.attackDir;
     var cx = p.x + p.w * 0.5;
     var cy = p.y + p.h * 0.5;
-    var headAng = (sp.wheelTurn || 0) * 1.12;
+    var headAng = spinTailAngle(sp);
     var arcSpan = 4.65;
     var i, u, angle, r, px, py, rx, ry, rl;
 
@@ -3609,8 +3672,323 @@
     ctx.restore();
   }
 
-  function drawCharge(ctx, p, lowEffects) {
-    var heavy = p.chargeSource === 'heavy';
+  // Element-matched palettes for Hollow Knight Nail Art (Great Slash) charging & full-charge aura
+  var HEAVY_PALETTE_WIND = {
+    halo: 'rgba(115, 220, 255, 0.24)',
+    coreSoft: 'rgba(181, 236, 255, 0.26)',
+    coreInner: 'rgba(232, 248, 255, 0.42)',
+    bubbleFill: 'rgba(198, 243, 255, 0.30)',
+    bubbleRim: '#EBFBFF',
+    bubbleRimTint: '#B5ECFF',
+    spec: '#FFFFFF',
+    cloudOuter: 'rgba(181, 236, 255, 0.22)',
+    cloudMid: 'rgba(232, 248, 255, 0.30)',
+    cloudInner: 'rgba(255, 255, 255, 0.32)',
+    rimArc: '#FFFFFF',
+    rimTint: '#BCEEFF',
+    ringOuter: '#6FD3F8',
+    flashCore: 'rgba(255, 255, 255, 0.65)',
+    flashMid: 'rgba(188, 238, 255, 0.34)'
+  };
+  var HEAVY_PALETTE_FIRE = {
+    halo: 'rgba(255, 118, 36, 0.26)',
+    coreSoft: 'rgba(255, 141, 50, 0.28)',
+    coreInner: 'rgba(255, 247, 224, 0.44)',
+    bubbleFill: 'rgba(255, 210, 117, 0.32)',
+    bubbleRim: '#FFF7E0',
+    bubbleRimTint: '#FFD275',
+    spec: '#FFFFFF',
+    cloudOuter: 'rgba(255, 77, 26, 0.22)',
+    cloudMid: 'rgba(255, 168, 58, 0.29)',
+    cloudInner: 'rgba(255, 247, 224, 0.34)',
+    rimArc: '#FFF7E0',
+    rimTint: '#FFD275',
+    ringOuter: '#FF8D32',
+    flashCore: 'rgba(255, 247, 224, 0.68)',
+    flashMid: 'rgba(255, 168, 58, 0.36)'
+  };
+
+  // 3-layer luminous energy bubble / light orb (zero shadowBlur, lighter blend)
+  function drawHeavyEnergyBubble(ctx, x, y, r, alpha, pal, useTintRim) {
+    if (r <= 0.35 || alpha <= 0.01) return;
+    ctx.globalAlpha = alpha;
+    // 1. Soft outer ice-blue / ember halo
+    ctx.fillStyle = pal.halo;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Translucent glowing sphere body + crisp bright rim ring
+    ctx.fillStyle = pal.bubbleFill;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = useTintRim ? pal.bubbleRimTint : pal.bubbleRim;
+    ctx.lineWidth = Math.max(0.85, Math.min(1.5, r * 0.22));
+    ctx.stroke();
+
+    // 3. Off-center bright white specular highlight dot (glassy orb / bubble sheen)
+    ctx.fillStyle = pal.spec;
+    ctx.beginPath();
+    ctx.arc(x - r * 0.30, y - r * 0.32, Math.max(0.65, r * 0.34), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Hollow Knight-style billowing layered cloud/wave aura dome with crisp white rim crescent arcs
+  function drawHeavyAuraDome(ctx, x, y, scale, alpha, time, seed, pal, lowEffects, isPrimary) {
+    if (alpha <= 0.01 || scale <= 0.1) return;
+    var lobeCount = lowEffects ? 3 : 5;
+    var baseR = 26.5 * scale;
+    var breath = 1 + Math.sin(time * 9.5 + seed * 3.1) * 0.055;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // 1. Soft radial outer atmospheric veil
+    if (isPrimary) {
+      var veilR = baseR * 1.75 * breath;
+      var veil = ctx.createRadialGradient(0, -2, baseR * 0.2, 0, -2, veilR);
+      veil.addColorStop(0, pal.cloudInner);
+      veil.addColorStop(0.55, pal.cloudOuter);
+      veil.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillStyle = veil;
+      ctx.beginPath();
+      ctx.arc(0, -2, veilR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Overlapping organic puffy cloud/wave lobes (hollow-knight hand-drawn energy cloud)
+    var lobeAngles = lowEffects
+      ? [-Math.PI * 0.5, -Math.PI * 0.08, Math.PI * 1.08]
+      : [-Math.PI * 0.5, -Math.PI * 0.15, Math.PI * 0.26, Math.PI * 0.74, -Math.PI * 0.85];
+    var lobeDist = lowEffects ? [9, 10, 10] : [10.5, 11.5, 9.5, 9.5, 11.5];
+    var lobeRad = lowEffects ? [18.5, 16.5, 16.5] : [19.5, 17.0, 15.2, 15.2, 17.0];
+
+    for (var i = 0; i < lobeCount; i++) {
+      var ang = lobeAngles[i] + Math.sin(time * 7.2 + seed + i * 1.7) * 0.11;
+      var wave = 1 + Math.sin(time * 11.5 + seed * 2.3 + i * 2.1) * 0.085;
+      var lx = Math.cos(ang) * lobeDist[i] * scale * breath;
+      var ly = Math.sin(ang) * lobeDist[i] * scale * breath - 2.5 * scale;
+      var lr = lobeRad[i] * scale * wave;
+
+      // Outer misty silver-blue lobe fill
+      ctx.globalAlpha = alpha * (isPrimary ? 0.82 : 0.65);
+      ctx.fillStyle = pal.cloudOuter;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, lr * 1.08, lr * 0.96, ang * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner brighter silver-white cloud swell
+      ctx.globalAlpha = alpha * (isPrimary ? 0.76 : 0.52);
+      ctx.fillStyle = pal.cloudMid;
+      ctx.beginPath();
+      ctx.ellipse(lx * 0.78, ly * 0.78, lr * 0.76, lr * 0.70, ang * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Central soft translucent body cloud linking all lobes seamlessly
+    ctx.globalAlpha = alpha * (isPrimary ? 0.72 : 0.45);
+    ctx.fillStyle = pal.cloudInner;
+    ctx.beginPath();
+    ctx.ellipse(0, -2 * scale, baseR * 0.78 * breath, baseR * 0.84 * breath, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Signature sharp bright white crescent rim arcs along upper & side cloud domes (tapered ends)
+    ctx.lineCap = 'round';
+    var rimCount = lowEffects ? 3 : 4;
+    for (var rIdx = 0; rIdx < rimCount; rIdx++) {
+      var rAng = lobeAngles[rIdx] + Math.sin(time * 7.2 + seed + rIdx * 1.7) * 0.11;
+      var rWave = 1 + Math.sin(time * 11.5 + seed * 2.3 + rIdx * 2.1) * 0.085;
+      var rx = Math.cos(rAng) * lobeDist[rIdx] * scale * breath;
+      var ry = Math.sin(rAng) * lobeDist[rIdx] * scale * breath - 2.5 * scale;
+      var rr = lobeRad[rIdx] * scale * rWave * 1.02;
+      var span = 0.85 + 0.25 * Math.sin(time * 6.5 + rIdx + seed);
+      var aStart = rAng - span * 0.55;
+      var aEnd = rAng + span * 0.55;
+
+      // Tapered crescent highlight: soft tinted halo arc + razor white inner crest
+      ctx.globalAlpha = alpha * (isPrimary ? 0.62 : 0.45);
+      ctx.strokeStyle = pal.rimTint;
+      ctx.lineWidth = (isPrimary ? 3.4 : 2.6) * scale;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rr, aStart + 0.08, aEnd - 0.08);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * (isPrimary ? 0.94 : 0.72);
+      ctx.strokeStyle = pal.rimArc;
+      ctx.lineWidth = (isPrimary ? 2.2 : 1.7) * scale;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rr, aStart + 0.16, aEnd - 0.16);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // Heavy Charge BACK layer (drawn immediately BEFORE _spiritBuf so spirit body & dark eyes stay 100% crisp)
+  function drawHeavyChargeBack(ctx, sp, p, bufCx, bufCy, time, lowEffects) {
+    var power = p.chargeProgress();
+    var isFire = p.element === 'fire';
+    var pal = isFire ? HEAVY_PALETTE_FIRE : HEAVY_PALETTE_WIND;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (!p.chargeReady) {
+      // Stage 1: Gradually intensifying soft bluish-white (or ember-gold) core glow behind the spirit
+      var coreR = (22 + 18 * power) * (1 + Math.sin(time * 10) * 0.04);
+      var coreGrad = ctx.createRadialGradient(bufCx, bufCy - 2, 2, bufCx, bufCy - 2, coreR);
+      coreGrad.addColorStop(0, pal.coreInner);
+      coreGrad.addColorStop(0.5, pal.coreSoft);
+      coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = 0.22 + 0.62 * power * power;
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(bufCx, bufCy - 2, coreR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // Stage 2: Full Max Charge — Trailing layered wave domes behind moving player + Primary billowing aura
+    var age = Math.max(0, p.chargeTime - window.Game.Config.HEAVY_CHARGE_TIME);
+    var trail = sp.heavyAuraTrail;
+    if (trail && trail.length > 0) {
+      for (var ti = 0; ti < trail.length; ti++) {
+        var sample = trail[ti];
+        var dxT = sample.x - bufCx;
+        var dyT = sample.y - bufCy;
+        if (dxT * dxT + dyT * dyT < 9) continue; // skip overlapping idle samples
+        var k = Math.max(0, 1 - sample.life / sample.dur);
+        var tScale = 0.50 + 0.44 * k;
+        var tAlpha = k * k * 0.78;
+        drawHeavyAuraDome(ctx, sample.x, sample.y, tScale, tAlpha, time, sample.phase * 2.1 + ti, pal, lowEffects, false);
+      }
+    }
+
+    // Primary billowing cloud/wave aura with subtle high-energy vibration (~1-1.6px)
+    var vibX = Math.sin(time * 54) * 1.35;
+    var vibY = Math.cos(time * 47) * 1.15;
+    var settle = Math.min(1, age / 0.14);
+    var domeScale = 0.94 + 0.10 * Math.sin(settle * Math.PI * 0.5);
+    drawHeavyAuraDome(ctx, bufCx + vibX, bufCy + vibY, domeScale, 0.96, time, 0.7, pal, lowEffects, true);
+
+    // Stage 2A: Brief 0.12s full-charge ready body flash behind spirit
+    if (age < 0.12) {
+      var fProg = 1 - age / 0.12;
+      var fRad = 32 + 26 * (1 - fProg);
+      var fGrad = ctx.createRadialGradient(bufCx, bufCy - 2, 4, bufCx, bufCy - 2, fRad);
+      fGrad.addColorStop(0, pal.flashCore);
+      fGrad.addColorStop(0.5, pal.flashMid);
+      fGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = fProg;
+      ctx.fillStyle = fGrad;
+      ctx.beginPath();
+      ctx.arc(bufCx, bufCy - 2, fRad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Heavy Charge FRONT layer (drawn immediately AFTER _spiritBuf: inward bubbles, burst ring, crisp front sparks)
+  function drawHeavyChargeFront(ctx, sp, p, bufCx, bufCy, time, lowEffects) {
+    var power = p.chargeProgress();
+    var isFire = p.element === 'fire';
+    var pal = isFire ? HEAVY_PALETTE_FIRE : HEAVY_PALETTE_WIND;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (!p.chargeReady) {
+      // Stage 1: Wide 360° field (54..96px) of bluish-white energy bubbles curving & accelerating into the spirit
+      var count = lowEffects ? 9 : 18;
+      var speedBase = 1.12 + 1.05 * power;
+      for (var i = 0; i < count; i++) {
+        // Deterministic golden-ratio spread for smooth continuous looping (zero allocations)
+        var h1 = (i * 0.6180339887) % 1;
+        var h2 = ((i * 0.3819660113) + 0.17) % 1;
+        var speedMult = 0.78 + h2 * 0.46;
+        var u = (p.chargeTime * speedBase * speedMult + h1) % 1;
+        var inward = u * u * (0.42 + 0.58 * u); // smooth ease-in acceleration toward center
+        var rStart = 54 + h2 * 42; // 54px -> 96px
+        var dist = lerp(rStart, 4, inward);
+
+        var baseAng = i * 2.3999632 + p.chargeTime * 0.42;
+        var curveSign = (i % 2 === 0) ? 1 : -1;
+        var curveAmt = (0.42 + h1 * 0.34) * (1 - u) * Math.sin(u * Math.PI * 0.85);
+        var ang = baseAng + curveSign * curveAmt + Math.sin(time * 2.4 + i) * 0.07;
+
+        var bx = bufCx + Math.cos(ang) * dist;
+        var by = (bufCy - 2) + Math.sin(ang) * dist;
+
+        // Varied bubble radii (2.2px -> 7.5px), gently shrinking as absorbed at center
+        var baseR = 2.2 + ((i * 7 + 3) % 11) / 10 * 5.3;
+        var appear = Math.min(1, u / 0.16);
+        var shrink = 1 - 0.56 * u * u;
+        var br = baseR * (0.55 + 0.45 * appear) * shrink * (0.74 + 0.26 * power);
+        var bAlpha = Math.sin(u * Math.PI) * (0.46 + 0.54 * power);
+
+        drawHeavyEnergyBubble(ctx, bx, by, br, bAlpha, pal, i % 3 === 0);
+      }
+
+      ctx.restore();
+      return;
+    }
+
+    // Stage 2: Full Max Charge — Ready burst ring (0..0.22s), light front veil, & floating rim bubbles/sparks
+    var age = Math.max(0, p.chargeTime - window.Game.Config.HEAVY_CHARGE_TIME);
+
+    // A) Crisp Hollow Knight full-charge burst ring (r: 16 -> 64px over 0.22s)
+    if (age < 0.22) {
+      var rt = age / 0.22;
+      var ease = 1 - Math.pow(1 - rt, 3);
+      var ringR = 16 + ease * 48;
+      var ringInv = 1 - rt;
+
+      ctx.globalAlpha = ringInv * 0.72;
+      ctx.strokeStyle = pal.ringOuter;
+      ctx.lineWidth = Math.max(0.9, 4.6 * ringInv);
+      ctx.beginPath();
+      ctx.arc(bufCx, bufCy - 2, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = ringInv * 0.96;
+      ctx.strokeStyle = pal.rimArc;
+      ctx.lineWidth = Math.max(0.8, 2.4 * ringInv);
+      ctx.beginPath();
+      ctx.arc(bufCx, bufCy - 2, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Very faint translucent front sheen (never obscures spirit silhouette or eyes)
+    ctx.globalAlpha = 0.11 + Math.sin(time * 12) * 0.025;
+    ctx.fillStyle = pal.cloudInner;
+    ctx.beginPath();
+    ctx.arc(bufCx, bufCy - 2, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small glowing energy bubbles / sparks detaching from the aura rim and drifting upward/outward
+    var sparkCount = lowEffects ? 4 : 8;
+    for (var s = 0; s < sparkCount; s++) {
+      var sh = (s * 0.6180339887) % 1;
+      var su = (time * (0.95 + (s % 3) * 0.22) + sh) % 1;
+      var sAng = s * 2.3999632 + Math.sin(time * 1.8 + s) * 0.28;
+      var sDist = 20 + su * 24;
+      var sx = bufCx + Math.cos(sAng) * sDist - (p.vx || 0) * su * 0.045;
+      var sy = (bufCy - 2) + Math.sin(sAng) * sDist - su * 14;
+      var sr = (1.6 + (s % 4) * 0.85) * (1 - su * 0.65);
+      var sAlpha = Math.sin(su * Math.PI) * 0.82;
+
+      drawHeavyEnergyBubble(ctx, sx, sy, sr, sAlpha, pal, s % 2 === 0);
+    }
+
+    ctx.restore();
+  }
+
+  function drawSpinCharge(ctx, p, lowEffects) {
     var time = p.chargeTime;
     var power = p.chargeProgress();
     var style = window.Game.Config.attackStyle;
@@ -3621,187 +3999,96 @@
     ctx.save();
     ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
     ctx.scale(p.facing, 1);
-    if (heavy) {
-      // Spiraling inward energy fibers + motes focusing into a glowing core
-      var coreX = -3;
-      var coreY = -1;
-      var streamCount = lowEffects ? 4 : 8;
-      var moteCount = lowEffects ? 4 : 10;
-      var rate = 2.0 + 1.35 * power;
-      ctx.lineCap = 'round';
+    // Swirling cyclonic wind/fire vortex around the spirit (left-click spin charge)
+    var vortexCount = lowEffects ? 4 : 7;
+    var vMoteCount = lowEffects ? 4 : 9;
+    var spinSpeed = 5.5 + 7.5 * power;
+    ctx.lineCap = 'round';
 
-      // Soft glowing energy core (lighter blend, zero shadowBlur)
-      var coreR = lerp(16, 10, power) + (p.chargeReady ? Math.sin(time * 24) * 1.5 : 0);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.16 + 0.24 * power;
-      ctx.fillStyle = outerGlow;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.scale(1, 0.62);
+    ctx.globalAlpha = 0.16 + 0.24 * power;
+    ctx.strokeStyle = outerGlow;
+    ctx.lineWidth = 4.5 + 3.0 * power;
+    ctx.beginPath();
+    ctx.arc(0, 0, lerp(36, 26, power), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.24 + 0.34 * power;
+    ctx.strokeStyle = innerGlow;
+    ctx.lineWidth = 2.0 + 1.4 * power;
+    ctx.beginPath();
+    ctx.arc(0, 0, lerp(32, 23, power), time * spinSpeed, time * spinSpeed + Math.PI * 1.4);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var v = 0; v < vortexCount; v++) {
+      var vu = (time * (2.2 + 1.6 * power) + v / vortexCount) % 1;
+      var vEnv = Math.sin(Math.PI * vu);
+      var orbitR = lerp(42, 24, power * 0.65 + vu * 0.35) + (v % 3 - 1) * 4;
+      var vAng = time * spinSpeed + v * (Math.PI * 2 / vortexCount);
+      var arcLen = 0.85 + 0.75 * power;
+      var aStart = vAng - arcLen;
+      var aMid = vAng - arcLen * 0.45;
+      var sxV = Math.cos(aStart) * orbitR;
+      var syV = Math.sin(aStart) * orbitR * 0.62;
+      var mxV = Math.cos(aMid) * (orbitR * 1.06);
+      var myV = Math.sin(aMid) * (orbitR * 1.06) * 0.62;
+      var exV = Math.cos(vAng) * (orbitR * 0.92);
+      var eyV = Math.sin(vAng) * (orbitR * 0.92) * 0.62;
+
+      ctx.globalAlpha = vEnv * (0.35 + 0.55 * power);
+      ctx.strokeStyle = v % 2 ? ringAccent : style.edge;
+      ctx.lineWidth = (1.6 + 1.3 * power) * vEnv;
       ctx.beginPath();
-      ctx.arc(coreX, coreY, coreR * 1.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.22 + 0.34 * power;
-      ctx.fillStyle = innerGlow;
-      ctx.beginPath();
-      ctx.arc(coreX, coreY, coreR * 1.15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.35 + 0.55 * power;
-      ctx.fillStyle = style.core;
-      ctx.beginPath();
-      ctx.arc(coreX, coreY, coreR * 0.52, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Contracting swirl arc as charge fills
-      if (!p.chargeReady) {
-        ctx.globalAlpha = 0.28 + 0.52 * power;
-        ctx.strokeStyle = innerGlow;
-        ctx.lineWidth = 1.2 + 0.9 * power;
-        ctx.beginPath();
-        ctx.arc(coreX, coreY, lerp(31, 13, power), time * 6.5, time * 6.5 + Math.PI * 1.45);
-        ctx.stroke();
-      }
-
-      // Curving inward energy fibers spiraling into the chest core
-      for (var h = 0; h < streamCount; h++) {
-        var hu = (time * rate + h / streamCount) % 1;
-        var inv = 1 - hu;
-        var envS = Math.sin(Math.PI * hu);
-        var baseAng = h * (Math.PI * 2 / streamCount) + time * (1.2 + 0.8 * power);
-        var r0 = 62 * inv + 7;
-        var r1 = Math.max(4, r0 - (15 + 15 * power) * envS);
-        var a0 = baseAng + inv * 1.05;
-        var aMid = baseAng + inv * 0.58 - 0.24;
-        var a1 = baseAng + inv * 0.18;
-        var sx = coreX + Math.cos(a0) * r0;
-        var sy = coreY + Math.sin(a0) * r0;
-        var mx = coreX + Math.cos(aMid) * ((r0 + r1) * 0.52);
-        var my = coreY + Math.sin(aMid) * ((r0 + r1) * 0.52);
-        var ex = coreX + Math.cos(a1) * r1;
-        var ey = coreY + Math.sin(a1) * r1;
-        var sAlpha = envS * (0.40 + 0.56 * power);
-
-        ctx.globalAlpha = sAlpha * 0.82;
-        ctx.strokeStyle = h % 2 ? ringAccent : style.edge;
-        ctx.lineWidth = (1.7 + 1.3 * power) * envS;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.quadraticCurveTo(mx, my, ex, ey);
-        ctx.stroke();
-
-        ctx.globalAlpha = sAlpha;
-        ctx.strokeStyle = style.core;
-        ctx.lineWidth = Math.max(0.7, (0.85 + 0.65 * power) * envS);
-        ctx.beginPath();
-        ctx.moveTo(mx, my);
-        ctx.lineTo(ex, ey);
-        ctx.stroke();
-      }
-
-      // Luminous inward-sucked motes
-      for (var m = 0; m < moteCount; m++) {
-        var mu = (time * (2.5 + 0.85 * power + 0.45 * (m % 3)) + m * 0.37) % 1;
-        var mInv = 1 - mu;
-        var mDist = 58 * mInv * mInv + 5;
-        var mAng = m * 2.39996 + time * 2.2 + mInv * 0.85;
-        ctx.globalAlpha = Math.sin(Math.PI * mu) * (0.45 + 0.52 * power);
-        ctx.fillStyle = m % 3 === 0 ? style.sparkTint : style.core;
-        ctx.beginPath();
-        ctx.arc(coreX + Math.cos(mAng) * mDist, coreY + Math.sin(mAng) * mDist,
-          (1.0 + (m % 3) * 0.45) * (0.55 + 0.45 * power), 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
-      // Swirling cyclonic wind/fire vortex around the spirit (left-click spin charge)
-      var vortexCount = lowEffects ? 4 : 7;
-      var vMoteCount = lowEffects ? 4 : 9;
-      var spinSpeed = 5.5 + 7.5 * power;
-      ctx.lineCap = 'round';
-
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.scale(1, 0.62);
-      ctx.globalAlpha = 0.16 + 0.24 * power;
-      ctx.strokeStyle = outerGlow;
-      ctx.lineWidth = 4.5 + 3.0 * power;
-      ctx.beginPath();
-      ctx.arc(0, 0, lerp(36, 26, power), 0, Math.PI * 2);
+      ctx.moveTo(sxV, syV);
+      ctx.quadraticCurveTo(mxV, myV, exV, eyV);
       ctx.stroke();
-      ctx.globalAlpha = 0.24 + 0.34 * power;
-      ctx.strokeStyle = innerGlow;
-      ctx.lineWidth = 2.0 + 1.4 * power;
+
+      ctx.globalAlpha = vEnv * (0.48 + 0.48 * power);
+      ctx.strokeStyle = style.core;
+      ctx.lineWidth = Math.max(0.65, (0.8 + 0.6 * power) * vEnv);
       ctx.beginPath();
-      ctx.arc(0, 0, lerp(32, 23, power), time * spinSpeed, time * spinSpeed + Math.PI * 1.4);
+      ctx.moveTo(mxV, myV);
+      ctx.lineTo(exV, eyV);
       ctx.stroke();
-      ctx.restore();
-
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (var v = 0; v < vortexCount; v++) {
-        var vu = (time * (2.2 + 1.6 * power) + v / vortexCount) % 1;
-        var vEnv = Math.sin(Math.PI * vu);
-        var orbitR = lerp(42, 24, power * 0.65 + vu * 0.35) + (v % 3 - 1) * 4;
-        var vAng = time * spinSpeed + v * (Math.PI * 2 / vortexCount);
-        var arcLen = 0.85 + 0.75 * power;
-        var aStart = vAng - arcLen;
-        var aMid = vAng - arcLen * 0.45;
-        var sxV = Math.cos(aStart) * orbitR;
-        var syV = Math.sin(aStart) * orbitR * 0.62;
-        var mxV = Math.cos(aMid) * (orbitR * 1.06);
-        var myV = Math.sin(aMid) * (orbitR * 1.06) * 0.62;
-        var exV = Math.cos(vAng) * (orbitR * 0.92);
-        var eyV = Math.sin(vAng) * (orbitR * 0.92) * 0.62;
-
-        ctx.globalAlpha = vEnv * (0.35 + 0.55 * power);
-        ctx.strokeStyle = v % 2 ? ringAccent : style.edge;
-        ctx.lineWidth = (1.6 + 1.3 * power) * vEnv;
-        ctx.beginPath();
-        ctx.moveTo(sxV, syV);
-        ctx.quadraticCurveTo(mxV, myV, exV, eyV);
-        ctx.stroke();
-
-        ctx.globalAlpha = vEnv * (0.48 + 0.48 * power);
-        ctx.strokeStyle = style.core;
-        ctx.lineWidth = Math.max(0.65, (0.8 + 0.6 * power) * vEnv);
-        ctx.beginPath();
-        ctx.moveTo(mxV, myV);
-        ctx.lineTo(exV, eyV);
-        ctx.stroke();
-      }
-
-      for (var vm = 0; vm < vMoteCount; vm++) {
-        var vmu = (time * (2.4 + 1.2 * power) + vm * 0.31) % 1;
-        var vmInv = 1 - vmu;
-        var vmR = 46 * vmInv + 14;
-        var vmA = time * (spinSpeed * 1.15) + vm * 2.39996;
-        ctx.globalAlpha = Math.sin(Math.PI * vmu) * (0.42 + 0.52 * power);
-        ctx.fillStyle = vm % 3 === 0 ? style.sparkTint : style.core;
-        ctx.beginPath();
-        ctx.arc(Math.cos(vmA) * vmR, Math.sin(vmA) * vmR * 0.64,
-          (0.95 + (vm % 3) * 0.42) * (0.55 + 0.45 * power), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
     }
+
+    for (var vm = 0; vm < vMoteCount; vm++) {
+      var vmu = (time * (2.4 + 1.2 * power) + vm * 0.31) % 1;
+      var vmInv = 1 - vmu;
+      var vmR = 46 * vmInv + 14;
+      var vmA = time * (spinSpeed * 1.15) + vm * 2.39996;
+      ctx.globalAlpha = Math.sin(Math.PI * vmu) * (0.42 + 0.52 * power);
+      ctx.fillStyle = vm % 3 === 0 ? style.sparkTint : style.core;
+      ctx.beginPath();
+      ctx.arc(Math.cos(vmA) * vmR, Math.sin(vmA) * vmR * 0.64,
+        (0.95 + (vm % 3) * 0.42) * (0.55 + 0.45 * power), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
     if (p.chargeReady) {
-      var readyAge = Math.max(0, time - (heavy ? 0.4 : 0.64));
-      var rxC = heavy ? -3 : 0;
-      var ryC = heavy ? -1 : 0;
-      if (readyAge < 0.25) {
-        var rt = readyAge / 0.25;
+      var spinReadyAge = Math.max(0, time - 0.64);
+      var rxC = 0;
+      var ryC = 0;
+      if (spinReadyAge < 0.25) {
+        var rt = spinReadyAge / 0.25;
         var ease = 1 - Math.pow(1 - rt, 3);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        if (readyAge < 0.11) {
-          var fProg = 1 - readyAge / 0.11;
-          ctx.globalAlpha = fProg * (heavy ? 0.88 : 0.78);
+        if (spinReadyAge < 0.11) {
+          var fProg = 1 - spinReadyAge / 0.11;
+          ctx.globalAlpha = fProg * 0.78;
           ctx.fillStyle = style.core;
           ctx.beginPath();
-          ctx.arc(rxC, ryC, (heavy ? 24 : 20) * fProg + 6, 0, Math.PI * 2);
+          ctx.arc(rxC, ryC, 20 * fProg + 6, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = (1 - rt) * 0.96;
         ctx.strokeStyle = style.core;
-        ctx.lineWidth = (1 - rt) * (heavy ? 2.8 : 3.0);
+        ctx.lineWidth = (1 - rt) * 3;
         ctx.beginPath();
         ctx.arc(rxC, ryC, 12 + ease * 46, 0, Math.PI * 2);
         ctx.stroke();
@@ -3813,30 +4100,30 @@
         ctx.stroke();
         ctx.restore();
       }
-      var pulse = Math.sin(readyAge * 15);
+      var pulse = Math.sin(spinReadyAge * 15);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.48 + 0.22 * pulse;
       ctx.strokeStyle = style.core;
-      ctx.lineWidth = heavy ? 1.65 : 1.5;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(rxC, ryC, 22 + pulse * 2.2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 0.34 - 0.12 * pulse;
       ctx.strokeStyle = ringAccent;
-      ctx.lineWidth = heavy ? 2.1 : 1.85;
+      ctx.lineWidth = 1.85;
       ctx.beginPath();
       ctx.arc(rxC, ryC, 27 - pulse * 1.6, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
-      ctx.translate(rxC, heavy ? ryC : -24);
-      var flash = 1 + 2.3 * Math.max(0, 1 - readyAge / 0.13);
+      ctx.translate(rxC, -24);
+      var flash = 1 + 2.3 * Math.max(0, 1 - spinReadyAge / 0.13);
       ctx.scale(flash, flash);
-      ctx.globalAlpha = heavy ? Math.max(0.6, 1 - readyAge * 2.0) : Math.max(0.55, 1 - readyAge * 1.8);
+      ctx.globalAlpha = Math.max(0.55, 1 - spinReadyAge * 1.8);
       for (var j = 0; j < 4; j++) {
         ctx.rotate(Math.PI / 2);
-        windShard(ctx, -2, 0, heavy ? 13 : 11, 0, heavy ? 1.85 : 1.7);
+        windShard(ctx, -2, 0, 11, 0, 1.7);
       }
     }
     ctx.restore();
@@ -4264,14 +4551,26 @@
     }
   }
 
-  function drawWindCut(ctx, p, lowEffects) {
+  Renderer.prototype.beginDashCut = function (player) {
+    // Capture the strike before the dash advances the player on this physics step.
+    var origin = player.getCenter();
+    origin.duration = Math.min(0.14, player.dashTimer + 0.04);
+    this._dashCut = origin;
+  };
+
+  function drawWindCut(ctx, p, lowEffects, dashCut) {
     var k = p.attackKind;
     var age = p.attackTimer - p.attackStartup;
     var duration = p.attackDuration - p.attackStartup;
     var style = window.Game.Config.attackStyle;
     var heavy = k === 'heavy', spin = k === 'spin';
+    var origin = k === 'dashStrike' && dashCut;
+    if (origin) {
+      duration = origin.duration;
+      if (age >= duration) return;
+    }
     ctx.save();
-    ctx.translate(p.x + p.w * 0.5, p.y + p.h * 0.5);
+    ctx.translate(origin ? origin.x : p.x + p.w * 0.5, origin ? origin.y : p.y + p.h * 0.5);
     ctx.scale(p.attackDir, 1);
     if (p.element === 'fire') ctx.scale(1.20, 1.20);
     ctx.globalCompositeOperation = 'source-over';
@@ -4283,11 +4582,27 @@
     var u = age / duration;
     var fade = 1 - Math.pow(u, 3);
     if (heavy) {
-      drawGreatSlash(ctx, p, age, duration, lowEffects);
+      var slash = window.Game.SlashVfx;
+      ctx.save();
+      if (p.attackAimY) ctx.rotate(p.attackAimY * Math.PI / 2);
+      // 28 px forward + 86 px blade radius matches the 114 px heavy reach.
+      ctx.translate(28, p.attackAimY ? 0 : -10);
+      var drawn = slash && slash.drawWater && slash.drawWater(ctx, u, 86 / 64, 1.18);
+      ctx.restore();
+      if (!drawn) drawGreatSlash(ctx, p, age, duration, lowEffects);
+      ctx.restore();
+      return;
+    }
+    if (window.Game.SlashVfx && !spin && k !== 'dashStrike') {
       ctx.restore();
       return;
     }
     if (k === 'dashStrike') {
+      var waterVfx = window.Game.SlashVfx;
+      if (waterVfx && waterVfx.drawWaterLance && waterVfx.drawWaterLance(ctx, u, lowEffects)) {
+        ctx.restore();
+        return;
+      }
       // High-speed luminous energy lance + parallel speed fibers (zero dark outline)
       var tip = 128 * Math.min(1, age / 0.04);
       var tailX = -42 + 86 * u;
@@ -4363,7 +4678,8 @@
 
     if (spin) {
       var baseSpin = age * 40;
-      var armCount = lowEffects ? 2 : 3;
+      var spinVfx = window.Game.SlashVfx;
+      var armCount = spinVfx && spinVfx.waterReady && spinVfx.waterReady() ? 0 : (lowEffects ? 2 : 3);
       // Luminous outer vortex arcs hugging the 40-48px thorny tail orbit
       for (var arm = 0; arm < armCount; arm++) {
         var headAng = baseSpin + arm * (Math.PI * 2 / armCount);
@@ -4398,7 +4714,7 @@
     ctx.restore();
   }
 
-  Renderer.prototype._updateVisualState = function (state, dt) {
+  Renderer.prototype._updateVisualState = function (state, dt, off) {
     var player = state.player;
     var anim = this._anim;
     var isFire = player.element === 'fire';
@@ -5150,24 +5466,55 @@
       this._bannerTimer = Math.max(0, this._bannerTimer - dt);
     }
 
-    // --- 3. Interactive Grass Spring Physics ---
+    // Shared wind waves, foot pressure and cuts follow the actual attack volume.
     var pcx = player.x + player.w * 0.5;
     var pby = player.y + player.h;
+    var playing = state.mode === 'playing';
+    var attack = playing && player.activeAttack;
     var pushForce = clamp(player.vx * 0.012, -5.5, 5.5);
     if (player.dashTimer > 0) pushForce *= 1.8;
-
+    var left = -off.x / off.zoom - 90, right = (this.width - off.x) / off.zoom + 90;
+    var leafBudget = state.lowEffects ? 3 : 14;
     for (i = 0; i < this._grass.length; i++) {
       var g = this._grass[i];
+      if (g.x < left || g.x > right) continue;
       var gdx = Math.abs(g.x - pcx);
       var gdy = Math.abs(g.y - pby);
-      if (gdx < 24 && gdy < 26 && Math.abs(player.vx) > 25) {
-        g.vel += pushForce * dt * 16;
+      if (attack && g.regrow < this._realTime && gdx < 300 && gdy < 240 &&
+          state.level.cutHitsCircle(attack, g.x, g.y - g.h * 0.58, g.h * 0.38)) {
+        g.regrow = this._realTime + 6 + g.phase * 0.3;
+        g.vel = 9 * attack.dir;
+        if (leafBudget > 0 && this._ambientDust.length < 96) {
+          leafBudget--;
+          this._ambientDust.push({
+            x: g.x, y: g.y - g.h * 0.65, vx: attack.dir * (55 + Math.random() * 205),
+            vy: -70 - Math.random() * 148, life: 0, dur: 0.66 + Math.random() * 0.33,
+            color: isFire ? '#ffac54' : g.glow ? '#a3ffcf' : '#53c7a3',
+            leaf: true, clipping: true, size: g.h * 0.26
+          });
+        }
       }
-      // Natural gentle cavern breeze around each blade's organic resting curve
-      var targetAng = g.baseAngle + Math.sin(this._realTime * 2.1 + g.phase) * 0.13;
-      g.vel += (targetAng - g.angle) * 32 * dt;
-      g.vel *= Math.max(0, 1 - 6.5 * dt);
-      g.angle = clamp(g.angle + g.vel * dt, -1.25, 1.25);
+      if (gdx < 24 && gdy < 26 && Math.abs(player.vx) > 25) g.vel += pushForce * dt * 16;
+      var targetAngle = g.baseAngle + Math.sin(this._realTime * 2.1 + g.x * 0.027 + g.phase * 0.13) * 0.17;
+      g.vel += (targetAngle - g.angle) * 44 * dt;
+      g.vel *= Math.max(0, 1 - 7 * dt);
+      g.angle = clamp(g.angle + g.vel * dt, -1.35, 1.35);
+    }
+
+    for (i = 0; i < this._birds.length; i++) {
+      var bird = this._birds[i];
+      var distance = Math.abs(pcx - bird.x);
+      if (bird.age >= 0) {
+        bird.age += dt;
+        if (bird.age > 4 && (bird.x < left || bird.x > right ||
+            bird.y * off.zoom + off.y < -100 || bird.y * off.zoom + off.y > this.height + 100)) {
+          bird.age = -1;
+        }
+      } else if (playing && Math.abs(pby - bird.y) < 196 &&
+          distance < (attack ? 295 : player.dashTimer > 0 ? 255 : 145) + bird.phase * 7) {
+        bird.dir = bird.x >= pcx ? 1 : -1;
+        bird.age = 0;
+      }
     }
 
     if (!state.lowEffects && player.onGround && Math.abs(player.vx) > 250 && Math.random() < dt * 16) {
@@ -5177,9 +5524,10 @@
       });
     }
 
-    // --- 4. Cave Water Drips & Floor Ripples ---
+    // --- 4. Cave Water Drips & Floor Ripples (culled to active camera neighborhood) ---
     for (i = 0; i < this._drips.length; i++) {
       var dr = this._drips[i];
+      if (dr.x < left - 180 || dr.x > right + 180) continue;
       if (!dr.active) {
         dr.delay -= dt;
         if (dr.delay <= 0) {
@@ -5242,6 +5590,7 @@
         this._ambientDust.splice(j, 1);
         continue;
       }
+      if (d.clipping) d.vy += 430 * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.vx *= Math.max(0, 1 - 4 * dt);
@@ -5288,8 +5637,8 @@
     var cam = state.camera;
     var off = cam.getRenderOffset();
 
-    this._buildPlatformCache(state.level.platforms);
-    this._updateVisualState(state, dt);
+    this._buildPlatformCache(state.level.platforms, state.level.hints, state.level.crystals);
+    this._updateVisualState(state, dt, off);
 
     // 1. 4-Biome smoothly crossfading atmospheric sky/cavern palette + Fire Theme shift
     var bw = this._biomeWeights;
@@ -5366,30 +5715,36 @@
       ctx.fillStyle = midWarm;
       ctx.fillRect(0, 0, this.width, this.height);
     }
+    if (!state.lowEffects) this._drawCanopy(ctx, off, fb);
     this._drawSpores(ctx, cam);
 
-    // 7. World space (with gentle camera zoom & pixel-rounded offset to prevent shimmer)
+    // 7. World space (with gentle camera zoom, pixel-rounded offset & horizontal frustum bounds)
+    this._viewMinX = -off.x / off.zoom - 260;
+    this._viewMaxX = (this.width - off.x) / off.zoom + 260;
+    this._camWorldX = cam.x;
     ctx.save();
     ctx.translate(off.x, off.y);
     if (Math.abs(off.zoom - 1) > 0.0005) {
       ctx.scale(off.zoom, off.zoom);
     }
 
+    this._drawUnderstory(ctx, state.level.platforms, off);
+    this._drawBirds(ctx, off, state.lowEffects);
     if (state.mode !== 'title') {
       this._drawHints(ctx, state.level.hints, state.player, colors);
     }
     this._drawUpdrafts(ctx, state.level.updrafts, this._realTime);
     this._drawCheckpoints(ctx, state.level.checkpoints, this._realTime, colors);
     this._drawGoal(ctx, state.level.goal, this._realTime, state.completed, colors);
-    this._drawPlatforms(ctx, state.level.platforms, colors);
+    this._drawPlatforms(ctx, state.level.platforms, off);
     this._drawCrystals(ctx, state.level.crystals, this._realTime);
-    this._drawEnemies(ctx, state.level);
     this._drawPlayerShots(ctx, state.level.playerShots, this._realTime, state.lowEffects);
     this._drawPogoOrbs(ctx, state.level.pogoOrbs, this._realTime);
     this._drawElementCores(ctx, state.level.elementCores, state.player, this._realTime, state.lowEffects);
-    this._drawThorns(ctx, state.level.thorns);
     this._drawBounceSpores(ctx, state.level.spores, this._realTime);
-    this._drawGrass(ctx);
+    this._drawGrass(ctx, off);
+    this._drawEnemies(ctx, state.level);
+    this._drawThorns(ctx, state.level.thorns, this._realTime, state.lowEffects);
     this._drawDrips(ctx);
     this._drawOrbs(ctx, state.level.orbs, state.player, this._realTime, cfg);
     this._drawAmbientDust(ctx);
@@ -5419,6 +5774,7 @@
     this._lowEffects = !!state.lowEffects;
     if (!state.lowEffects) this._drawSpiritLight(ctx, state.player);
     this._drawPlayer(ctx, state.player, colors);
+    if (state.slashVfx) state.slashVfx.draw(ctx);
 
     ctx.restore();
 
@@ -5671,13 +6027,184 @@
     ctx.fill();
   };
 
-  Renderer.prototype._drawPlatforms = function (ctx, platforms, colors) {
+  function traceLedge(ctx, p, e, margin) {
+    var j;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    if (margin) {
+      ctx.lineTo(p.x, p.y - margin);
+      ctx.lineTo(p.x + p.w, p.y - margin);
+    }
+    ctx.lineTo(p.x + p.w, p.y);
+    for (j = 0; j < e.rightEdge.length; j++) {
+      ctx.lineTo(e.rightEdge[j].x, e.rightEdge[j].y);
+    }
+    ctx.lineTo(p.x + p.w, p.y + p.h);
+    for (j = e.bottomJags.length - 1; j >= 0; j--) {
+      ctx.lineTo(e.bottomJags[j].x, p.y + p.h + e.bottomJags[j].dy);
+    }
+    for (j = e.leftEdge.length - 1; j >= 0; j--) {
+      ctx.lineTo(e.leftEdge[j].x, e.leftEdge[j].y);
+    }
+    ctx.closePath();
+  }
+
+  // Bake the relief once per visible ledge and palette, independently of camera zoom.
+  function paintLedge(p, fire) {
+    var tile = document.createElement('canvas');
+    var w = p.w, h = p.h;
+    tile.width = w;
+    tile.height = h + 42;
+    var c = tile.getContext('2d');
+    c.translate(0, 42);
+    var rand = mulberry32(3917 + p.x * 23 + p.y * 73);
+    var ink = '#060c19', stone = fire ? '#534049' : '#2a4559';
+    var moss = fire ? '#793622' : '#145151', leaf = fire ? '#cf6631' : '#37998b';
+    var light = fire ? '#ffe8a1' : '#bcffec';
+    function wash(x, y, r) {
+      var glow = c.createRadialGradient(x, y, 0, x, y, r);
+      glow.addColorStop(0, fire ? '#ff903784' : '#51fadb80');
+      glow.addColorStop(1, fire ? '#ff632000' : '#27babd00');
+      c.fillStyle = glow;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    function blade(x, y, dx, dy, size, color) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(x + dx * 0.78 + size, y + dy * 0.25, x + dx, y + dy);
+      c.quadraticCurveTo(x + dx * 0.42 - size, y + dy * 0.88, x, y);
+      c.fill();
+    }
+    var x, y, i, j;
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, w, h);
+    c.clip();
+    // Recessed lancets and their stone mullions.
+    if (h > 106) {
+      for (x = 70 + rand() * 66; x < w - 60; x += 186 + rand() * 152) {
+        c.save();
+        c.translate(x, 28 + rand() * 25);
+        var scale = 0.76 + rand() * 0.48;
+        c.scale(scale, scale);
+        c.beginPath();
+        c.moveTo(-43, h);
+        c.lineTo(-43, 74);
+        c.bezierCurveTo(-43, 37, -18, 31, 0, 0);
+        c.bezierCurveTo(18, 31, 43, 37, 43, 74);
+        c.lineTo(43, h);
+        c.fillStyle = '#040b18ed';
+        c.fill();
+        c.strokeStyle = ink;
+        c.lineWidth = 18;
+        c.stroke();
+        c.strokeStyle = stone;
+        c.lineWidth = 11;
+        c.stroke();
+        c.strokeStyle = '#101a2c';
+        c.lineWidth = 7;
+        c.stroke();
+        c.beginPath();
+        c.arc(0, 47, 12, 0, Math.PI * 2);
+        for (i = -1; i <= 1; i += 2) {
+          c.moveTo(0, h);
+          c.lineTo(0, 89);
+          c.quadraticCurveTo(0, 70, i * 20, 56);
+          c.quadraticCurveTo(i * 38, 69, i * 38, 89);
+        }
+        c.lineWidth = 3;
+        c.strokeStyle = stone;
+        c.stroke();
+        wash(0, 47, 31);
+        blade(0, 54, 0, -14, 4, light);
+        c.restore();
+      }
+    }
+    // Sweeping buttress roots with thin reflected edges.
+    for (x = -38; x < w; x += 82 + rand() * 143) {
+      c.save();
+      c.translate(x, 2);
+      c.scale(rand() > 0.5 ? 1 : -1, 0.68 + rand() * 0.65);
+      for (i = 0; i < 3; i++) {
+        c.translate(12, -3);
+        c.rotate(rand() * 0.65 - 0.28);
+        c.beginPath();
+        c.moveTo(-23, 0);
+        c.bezierCurveTo(48, 31, -11, 72, 114, 137);
+        c.bezierCurveTo(14, 68, 61, 29, 16, 0);
+        c.fillStyle = ink;
+        c.fill();
+        c.beginPath();
+        c.moveTo(8, 2);
+        c.bezierCurveTo(42, 36, 18, 65, 78, 109);
+        c.bezierCurveTo(26, 64, 46, 29, 19, 2);
+        c.fillStyle = stone;
+        c.fill();
+      }
+      c.restore();
+    }
+    var shade = c.createLinearGradient(0, 0, 0, Math.min(360, h));
+    shade.addColorStop(0, '#030918c9');
+    shade.addColorStop(0.23, '#070c1a22');
+    shade.addColorStop(1, '#030614ed');
+    c.fillStyle = shade;
+    c.fillRect(0, 0, w, h);
+    c.restore();
+    // Moss in clustered patches, trailing vines and luminous bell flowers.
+    for (x = 0; x < w; x += 3 + rand() * 6) {
+      var patch = 0.5 + 0.5 * Math.sin(x * 0.056 + p.x);
+      var depth = 5 + patch * (6 + rand() * 13);
+      blade(x, 1, rand() * 16 - 8, depth, 7, rand() < 0.5 ? moss : '#091d29');
+      blade(x, 2, rand() * 12 - 6, depth * 0.63, 5, rand() < 0.5 ? leaf : moss);
+      blade(x, 1, rand() * 15 - 7, -2 - rand() * 11 * patch, 3, moss);
+    }
+    for (x = 17; x < w - 8; x += 36 + rand() * 84) {
+      var len = Math.min(h - 8, 24 + rand() * 83);
+      var bend = rand() * 25 - 12;
+      c.beginPath();
+      c.moveTo(x, 2);
+      c.quadraticCurveTo(x + bend, len * 0.5, x, len);
+      c.strokeStyle = moss;
+      c.lineWidth = 1.7;
+      c.stroke();
+      for (j = 0, y = 7; y < len - 5; j++, y += 5 + rand() * 5) {
+        var t = y / len;
+        blade(x + 2 * bend * t * (1 - t), y, (j % 2 ? 1 : -1) * (11 - t * 7),
+          12 - t * 6, 4 - t * 2, rand() < 0.32 ? leaf : moss);
+      }
+      if (len > 32 && rand() < 0.65) {
+        wash(x, len, 22);
+        blade(x, len - 4, 0, 10, 5, light);
+      }
+      if (rand() < 0.48) {
+        wash(x, -7, 27);
+        for (i = -3; i <= 3; i++) {
+          var height = 10 + rand() * 22;
+          blade(x, 1, i * 6, -height, 4, i % 2 ? leaf : moss);
+          blade(x + i * 5, -height * 0.8, i, -height * 0.2, 1.6, light);
+        }
+      }
+    }
+    return tile;
+  }
+
+  Renderer.prototype._drawPlatforms = function (ctx, platforms, off) {
     var entries = this._platformCache.entries;
     var i, j, e, p;
 
     for (i = 0; i < entries.length; i++) {
       e = entries[i];
       p = platforms[i] || e.p;
+      if ((p.x + p.w + 96) * off.zoom + off.x < 0 || (p.x - 96) * off.zoom + off.x > this.width ||
+          (p.y + p.h + 160) * off.zoom + off.y < 0 || (p.y - 96) * off.zoom + off.y > this.height) {
+        // Evict distant offscreen ledge caches so 170+ platforms stay memory-light
+        if ((e.grove || e.ember) && Math.abs(p.x + p.w * 0.5 - (this._camWorldX || 0)) > 4200) {
+          e.grove = null;
+          e.ember = null;
+        }
+        continue;
+      }
 
       // Crumbling ancient stone broken/reforming ghost outline
       if (p.crumble && p.crumbleState === 'broken') {
@@ -5716,20 +6243,7 @@
       rockGrad.addColorStop(1, '#060b13');
       ctx.fillStyle = rockGrad;
 
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x + p.w, p.y);
-      for (j = 0; j < e.rightEdge.length; j++) {
-        ctx.lineTo(e.rightEdge[j].x, e.rightEdge[j].y);
-      }
-      ctx.lineTo(p.x + p.w, p.y + p.h);
-      for (j = e.bottomJags.length - 1; j >= 0; j--) {
-        ctx.lineTo(e.bottomJags[j].x, p.y + p.h + e.bottomJags[j].dy);
-      }
-      for (j = e.leftEdge.length - 1; j >= 0; j--) {
-        ctx.lineTo(e.leftEdge[j].x, e.leftEdge[j].y);
-      }
-      ctx.closePath();
+      traceLedge(ctx, p, e, 0);
       ctx.fill();
 
       // The current path and pattern share the world transform, including zoom.
@@ -5739,7 +6253,7 @@
         ctx.lineWidth = 4;
         ctx.stroke();
         ctx.fillStyle = this._stonePattern;
-        ctx.globalAlpha = 0.84;
+        ctx.globalAlpha = 0.68;
         ctx.fill();
         ctx.restore();
       } else if (p.w > 18 && p.h > 18) {
@@ -5777,37 +6291,7 @@
         ctx.stroke();
       }
 
-      // 4. Embedded crystal / ember accents
       var fbPlat = this._themeFireBlend || 0;
-      var cryR = Math.round(lerp(85, 255, fbPlat)), cryG = Math.round(lerp(232, 138, fbPlat)), cryB = Math.round(lerp(222, 38, fbPlat));
-      var cryFill = fbPlat <= 0.01 ? '#4ad8cf' : fbPlat >= 0.99 ? '#ff9632' : lerpRgb([74, 216, 207], [255, 150, 50], fbPlat);
-      for (j = 0; j < e.crystals.length; j++) {
-        var cry = e.crystals[j];
-        var pulse = 0.6 + 0.4 * Math.sin(this._realTime * 2.0 + cry.phase);
-        var dir = cry.hanging ? 1 : -1;
-
-        ctx.save();
-        ctx.translate(cry.x, cry.y);
-        ctx.rotate(cry.tilt);
-
-        var cGlow = ctx.createRadialGradient(0, dir * cry.h * 0.5, 1, 0, dir * cry.h * 0.5, cry.h * 1.35);
-        cGlow.addColorStop(0, 'rgba(' + cryR + ',' + cryG + ',' + cryB + ',' + (0.22 * pulse).toFixed(3) + ')');
-        cGlow.addColorStop(1, 'rgba(' + cryR + ',' + cryG + ',' + cryB + ', 0)');
-        ctx.fillStyle = cGlow;
-        ctx.beginPath();
-        ctx.arc(0, dir * cry.h * 0.5, cry.h * 1.35, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = cryFill;
-        ctx.globalAlpha = 0.65 + 0.2 * pulse;
-        ctx.beginPath();
-        ctx.moveTo(-cry.w * 0.5, 0);
-        ctx.lineTo(0, dir * cry.h);
-        ctx.lineTo(cry.w * 0.5, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
 
       // 5. Subtle climbable side stone highlight (only on tall chimney walls, no neon laser!)
       if (e.isTallWall) {
@@ -5844,6 +6328,23 @@
         ctx.quadraticCurveTo(mt.x + mt.w * 0.5, p.y + mt.drop + 4, mt.x + mt.w, p.y + 0.5);
         ctx.closePath();
         ctx.fill();
+      }
+
+      if (!p.crumble) {
+        ctx.save();
+        traceLedge(ctx, p, e, 42);
+        ctx.clip();
+        if (fbPlat < 1) {
+          if (!e.grove) e.grove = paintLedge(p, false);
+          ctx.globalAlpha = 1 - fbPlat;
+          ctx.drawImage(e.grove, p.x, p.y - 42);
+        }
+        if (fbPlat > 0) {
+          if (!e.ember) e.ember = paintLedge(p, true);
+          ctx.globalAlpha = fbPlat;
+          ctx.drawImage(e.ember, p.x, p.y - 42);
+        }
+        ctx.restore();
       }
 
       // Delicate natural rim highlight on walkable top edge (cool cyan in Wind -> warm molten gold-amber in Fire)
@@ -5893,6 +6394,7 @@
 
     for (var i = 0; i < updrafts.length; i++) {
       var u = updrafts[i];
+      if (u.x + u.w < this._viewMinX || u.x > this._viewMaxX) continue;
       var grad = ctx.createLinearGradient(u.x, u.y + u.h, u.x, u.y);
       grad.addColorStop(0, 'rgba(130, 220, 255, 0.02)');
       grad.addColorStop(0.5, 'rgba(140, 230, 255, 0.11)');
@@ -5919,37 +6421,88 @@
     ctx.restore();
   };
 
-  Renderer.prototype._drawThorns = function (ctx, thorns) {
-    if (!thorns) return;
-    for (var i = 0; i < thorns.length; i++) {
-      var t = thorns[i];
-      var baseY = t.y + t.h;
-      var count = Math.max(4, Math.floor(t.w / 14));
-      var step = t.w / count;
-
-      // Dark jagged bramble thorns with subtle ember-crimson rim highlight
-      ctx.fillStyle = '#180c12';
-      ctx.strokeStyle = 'rgba(215, 78, 86, 0.55)';
-      ctx.lineWidth = 1.25;
-
-      ctx.beginPath();
-      ctx.moveTo(t.x, baseY + 2);
-      for (var s = 0; s < count; s++) {
-        var sx = t.x + s * step;
-        var peakH = t.h * (0.78 + ((s * 7) % 3) * 0.14);
-        ctx.lineTo(sx + step * 0.48, baseY - peakH);
-        ctx.lineTo(sx + step, baseY + 2);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+  // Static contours, animated at the root. The thorn tips stay above the hazard.
+  var briar = new Path2D('M-8 1 Q-3 -4 -4 -13 Q-4 -23 6 -30 Q1 -19 4 -13 Q8 -5 6 1Z');
+  var barb = new Path2D('M-3 -9 Q-8 -12 -9 -18 Q-5 -15 -2 -16 L2 -11Z M2 -5 Q9 -9 9 -14 Q6 -11 2 -12Z');
+  var briarEdge = new Path2D('M-4 -11 Q-5 -22 6 -30 Q-1 -22 -2 -12 L-3 -5Z');
+  var briarBud = new Path2D('M0 0 Q-4 -9 -8 -9 Q-8 -3 0 0 M0 0 Q3 -10 10 -11 Q8 -4 0 0');
+  var thornLeaf = new Path2D('M0 0 Q-7 -12 -18 -10 L-13 -7 L-17 -7 Q-10 2 0 0Z');
+  var leafVein = new Path2D('M0 0 Q-7 -7 -15 -9 L-7 -4Z');
+  function paintPart(ctx, path, fill, edge, width) {
+    if (edge) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = width;
+      ctx.stroke(path);
     }
+    ctx.fillStyle = fill;
+    ctx.fill(path);
+  }
+
+  Renderer.prototype._drawThorns = function (ctx, thorns, time, lowEffects) {
+    if (!thorns) return;
+    var t = lowEffects ? 0 : time;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (var i = 0; i < thorns.length; i++) {
+      var bed = thorns[i];
+      if (bed.x + bed.w < this._viewMinX - 24 || bed.x > this._viewMaxX + 24) continue;
+      ctx.save();
+      ctx.translate(bed.x, bed.y + bed.h);
+      var w = bed.w, phase = t * 2.3 + i * 1.7;
+      var halo = ctx.createLinearGradient(0, -46, 0, 2);
+      halo.addColorStop(0, '#ff435000');
+      halo.addColorStop(1, '#ff354969');
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, -46, w, 46);
+      var bark = ctx.createLinearGradient(0, 0, 0, -29);
+      bark.addColorStop(0, '#241129');
+      bark.addColorStop(0.45, '#a32948');
+      bark.addColorStop(0.76, '#ff5559');
+      bark.addColorStop(1, '#ffdb94');
+      for (var side = -1; side <= 1; side += 2) {
+        ctx.save();
+        ctx.translate(side < 0 ? w - 6 : 6, -2);
+        ctx.scale(side, 1);
+        ctx.rotate(0.25 + Math.sin(phase) * 0.08);
+        paintPart(ctx, thornLeaf, '#24605a', '#081621', 2.5);
+        paintPart(ctx, leafVein, '#75a686');
+        ctx.restore();
+      }
+      for (var k = 0; k < 5; k++) {
+        ctx.save();
+        ctx.translate(w * (k + 0.5) / 5, 0);
+        ctx.scale(k % 2 ? -1 : 1, bed.h / 25 * (k === 2 ? 1.19 : k % 2 ? 0.94 : 1.04));
+        ctx.rotate(Math.sin(phase + k * 1.3) * 0.045 - 0.13);
+        paintPart(ctx, barb, '#e95854', '#210e20', 2.6);
+        paintPart(ctx, briar, bark, '#160d1e', 3);
+        paintPart(ctx, briarEdge, '#ffe1b2');
+        if (k % 2) paintPart(ctx, briarBud, '#529277', '#12192a', 1.5);
+        ctx.restore();
+      }
+      // Two crossing runners join the roots without hiding the pointed silhouettes.
+      for (var j = 0; j < 2; j++) {
+        ctx.beginPath();
+        ctx.moveTo(-4, -2);
+        for (var x = 0; x <= w + 4; x += 2) {
+          ctx.lineTo(x, -3 + Math.sin(x * 0.19 + j * Math.PI) * 2.6);
+        }
+        ctx.strokeStyle = '#191327';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.strokeStyle = j ? '#934054' : '#517864';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
   };
 
   Renderer.prototype._drawBounceSpores = function (ctx, spores, time) {
     if (!spores) return;
     for (var i = 0; i < spores.length; i++) {
       var sp = spores[i];
+      if (sp.x < this._viewMinX || sp.x > this._viewMaxX) continue;
       var pulse = 0.8 + 0.2 * Math.sin(time * 3.4 + sp.phase);
       var sq = sp.squash;
       var scaleX = 1 + sq * 0.34;
@@ -6006,7 +6559,7 @@
 
     for (var i = 0; i < hints.length; i++) {
       var h = hints[i];
-      if (h.opacity <= 0) continue;
+      if (h.opacity <= 0 || h.x < this._viewMinX || h.x > this._viewMaxX) continue;
       ctx.globalAlpha = h.opacity;
       var dist = Math.hypot(pc.x - h.x, pc.y - h.y);
       var glowAlpha = clamp(1 - (dist - 110) / 230, 0.08, 0.92);
@@ -6056,7 +6609,7 @@
 
     for (var i = 0; i < crystals.length; i++) {
       var cr = crystals[i];
-      if (cr.broken) continue;
+      if (cr.broken || cr.x + cr.w < this._viewMinX || cr.x > this._viewMaxX) continue;
 
       var pulse = 0.5 + 0.5 * Math.sin(time * 3.1 + cr.phase);
       var shakeX = cr.deflectTimer > 0 ? Math.sin(time * 72) * 3.8 * (cr.deflectTimer / 0.30) : 0;
@@ -6067,58 +6620,7 @@
       var cx = x + w * 0.5;
       var cy = y + h * 0.5;
 
-      if (cr.kind === 'thin') {
-        // Soft radial cyan aura behind barrier
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        var tg = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(w, h) * 0.72);
-        tg.addColorStop(0, 'rgba(92, 250, 244, ' + (0.20 + pulse * 0.10).toFixed(3) + ')');
-        tg.addColorStop(1, 'rgba(60, 210, 220, 0)');
-        ctx.fillStyle = tg;
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(w, h) * 0.72, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Faceted crystalline prism pillar
-        var grad = ctx.createLinearGradient(x, y, x + w, y + h);
-        grad.addColorStop(0, 'rgba(195, 255, 255, 0.90)');
-        grad.addColorStop(0.45, 'rgba(72, 236, 232, 0.76)');
-        grad.addColorStop(1, 'rgba(32, 138, 165, 0.84)');
-
-        ctx.beginPath();
-        ctx.moveTo(cx, y);
-        ctx.lineTo(x + w, y + h * 0.14);
-        ctx.lineTo(x + w - 2, y + h * 0.86);
-        ctx.lineTo(cx, y + h);
-        ctx.lineTo(x + 2, y + h * 0.86);
-        ctx.lineTo(x, y + h * 0.14);
-        ctx.closePath();
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Crisp internal specular facets
-        ctx.fillStyle = 'rgba(235, 255, 255, ' + (0.36 + pulse * 0.16).toFixed(3) + ')';
-        ctx.beginPath();
-        ctx.moveTo(cx, y + 3);
-        ctx.lineTo(x + w * 0.72, y + h * 0.22);
-        ctx.lineTo(cx - 1, y + h * 0.72);
-        ctx.lineTo(x + w * 0.22, y + h * 0.26);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(220, 255, 255, 0.82)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(cx, y);
-        ctx.lineTo(x + w, y + h * 0.14);
-        ctx.lineTo(x + w - 2, y + h * 0.86);
-        ctx.lineTo(cx, y + h);
-        ctx.lineTo(x + 2, y + h * 0.86);
-        ctx.lineTo(x, y + h * 0.14);
-        ctx.closePath();
-        ctx.stroke();
-      } else if (cr.kind === 'ash') {
+      if (cr.kind === 'ash') {
         // Ash/Ember Seal: charred volcanic monolith with glowing ember cracks (melts ONLY with Fire!)
         var ashFlash = cr.deflectTimer > 0 ? cr.deflectTimer / 0.30 : 0;
         ctx.save();
@@ -6249,6 +6751,7 @@
 
     for (var i = 0; i < pogoOrbs.length; i++) {
       var po = pogoOrbs[i];
+      if (po.x < this._viewMinX || po.x > this._viewMaxX) continue;
       var bob = Math.sin(time * 2.8 + po.phase) * 4.5;
       var x = po.x;
       var y = po.y + bob;
@@ -6337,6 +6840,7 @@
   Renderer.prototype._drawCheckpoints = function (ctx, checkpoints, time, colors) {
     for (var i = 0; i < checkpoints.length; i++) {
       var cp = checkpoints[i];
+      if (cp.x < this._viewMinX || cp.x > this._viewMaxX) continue;
       var col = cp.active ? colors.checkpointOn : colors.checkpointOff;
 
       // Stone altar pedestal
@@ -6527,7 +7031,186 @@
     }
   };
 
-  Renderer.prototype._drawGrass = function (ctx) {
+  // World-space silhouettes stay behind the signs and never form solid ledges.
+  function paintUnderstory(p, perch) {
+    var tile = document.createElement('canvas');
+    tile.width = p.w;
+    tile.height = 155;
+    var c = tile.getContext('2d');
+    c.translate(0, tile.height);
+    var rand = mulberry32(257 + p.x * 41 + p.y * 59);
+    function leaf(x, y, dx, dy, w, color) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(x + dx * 0.3 - w, y + dy * 0.76, x + dx, y + dy);
+      c.quadraticCurveTo(x + dx * 0.9 + w, y + dy * 0.38, x, y);
+      c.fill();
+    }
+    for (var x = 10; x < p.w; x += 57 + rand() * 118) {
+      var h = 19 + rand() * 62;
+      for (var i = -4; i <= 4; i++) {
+        leaf(x, 0, i * 13, -h * (1 - Math.abs(i) * 0.14) * (0.4 + rand() * 0.7),
+          4 + rand() * 8, i % 2 ? '#0e2131' : '#182e3c');
+      }
+      // Fern pinnae taper along a bowed spine.
+      c.save();
+      c.translate(x, 0);
+      c.scale(rand() < 0.5 ? -1 : 1, 1);
+      c.strokeStyle = '#0a1929';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.quadraticCurveTo(0, -h, 40, -h);
+      c.stroke();
+      for (i = 1; i < 12; i++) {
+        var t = i / 12;
+        var sx = 40 * t * t, sy = -h * t * (2 - t);
+        leaf(sx, sy, -19 + 33 * t, -15, 3, '#0a1929');
+        leaf(sx, sy, 17, 15 * t - 9, 2.8, '#0a1929');
+      }
+      c.restore();
+    }
+    // A swept, forked branch for each flock, with trailing seed pods.
+    if (perch != null) {
+      c.translate(perch, 0);
+      c.fillStyle = '#091524';
+      c.beginPath();
+      c.moveTo(-92, 0);
+      c.bezierCurveTo(-26, -12, -83, -65, -116, -105);
+      c.quadraticCurveTo(-72, -82, -58, -49);
+      c.quadraticCurveTo(-17, -83, 108, -67);
+      c.bezierCurveTo(-2, -67, -55, -56, -48, 0);
+      c.fill();
+      for (i = 0; i < 34; i++) {
+        var u = rand(), side = i % 2 ? 1 : -1;
+        leaf(-109 + 47 * u, -99 + 55 * u, side * (13 + rand() * 20),
+          -10 - rand() * 26, 7, i % 3 ? '#0c1d2d' : '#1c3743');
+      }
+      for (i = 0; i < 6; i++) {
+        var px = 6 + i * 15, length = 7 + rand() * 23;
+        leaf(px, -67, -2, length, 1.7, '#0b192a');
+        leaf(px - 2, -67 + length, 1, 7, 3.5, '#79b4ac');
+      }
+    }
+    return tile;
+  }
+
+  Renderer.prototype._drawUnderstory = function (ctx, platforms, off) {
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    for (var i = 0; i < platforms.length; i++) {
+      var p = platforms[i];
+      if (p.crumble || p.w < 100 || (p.x + p.w) * off.zoom + off.x < 0 ||
+          p.x * off.zoom + off.x > this.width || p.y * off.zoom + off.y < 0 ||
+          (p.y - 155) * off.zoom + off.y > this.height) {
+        var ev = this._platformCache.entries[i];
+        if (ev && ev.understory && Math.abs(p.x + p.w * 0.5 - (this._camWorldX || 0)) > 4200) ev.understory = null;
+        continue;
+      }
+      var e = this._platformCache.entries[i];
+      if (!e.understory) e.understory = paintUnderstory(p, e.perch);
+      ctx.drawImage(e.understory, p.x, p.y - e.understory.height);
+    }
+    ctx.restore();
+  };
+
+  // Silky strands in the intermediate parallax plane sway independently.
+  Renderer.prototype._drawCanopy = function (ctx, off, fire) {
+    var step = 304, offset = off.x * 0.46;
+    ctx.save();
+    for (var i = Math.floor(-offset / step); i * step + offset < this.width + step; i++) {
+      var phase = i * 17.13;
+      var x = i * step + offset + 55 * Math.sin(phase);
+      var length = Math.min(310, this.height * 0.37) * (0.67 + 0.3 * Math.cos(phase)) +
+        Math.sin(off.y * 0.002 + phase) * 28;
+      for (var k = 0; k < 3; k++) {
+        var h = length * (1 - k * 0.23);
+        var sway = Math.sin(this._realTime * 0.76 + phase + k) * 8;
+        ctx.save();
+        ctx.translate(x + k * 19, 0);
+        ctx.strokeStyle = '#0a1624b5';
+        ctx.lineWidth = 2.2 - k * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-20, h * 0.5, sway, h);
+        ctx.stroke();
+        for (var j = 1; j < 13; j++) {
+          var t = j / 13;
+          var px = -40 * t * (1 - t) + sway * t * t, y = h * t;
+          var dx = (j % 2 ? 1 : -1) * (17 - t * 11);
+          ctx.fillStyle = j % 3 ? '#0b1929cc' : '#183443bb';
+          ctx.beginPath();
+          ctx.moveTo(px, y);
+          ctx.quadraticCurveTo(px + dx, y, px + dx, y + 22 - 11 * t);
+          ctx.quadraticCurveTo(px, y + 12, px, y);
+          ctx.fill();
+        }
+        ctx.fillStyle = fire > 0.5 ? '#ffc18699' : '#8cefd699';
+        ctx.beginPath();
+        ctx.ellipse(sway, h, 1.7, 3.6, -0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  };
+
+  // Three silhouettes: fork-tailed swallows, crested songbirds and pale longwings.
+  Renderer.prototype._drawBirds = function (ctx, off, lowEffects) {
+    var time = this._realTime;
+    ctx.save();
+    for (var i = 0; i < this._birds.length; i++) {
+      var b = this._birds[i];
+      if (b.age > 3.5 || (lowEffects && b.index > 1)) continue;
+      var t = Math.max(0, b.age - b.index * 0.082);
+      var lift = 1 - Math.exp(-t * 5);
+      var x = b.x + b.dir * (t * b.speed + lift * 34);
+      var y = b.y - lift * (76 + b.phase * 9) - t * (62 + b.index * 18) +
+        lift * 13 * Math.sin(4 * t + b.phase);
+      var sx = x * off.zoom + off.x, sy = y * off.zoom + off.y;
+      if (sx < -48 || sx > this.width + 48 || sy < -50 || sy > this.height + 50) continue;
+      var flap = Math.sin(t * (b.type === 2 ? 19 : 27) + b.phase);
+      var size = b.size * (1 - 0.36 * lift);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(b.dir * size, size);
+      ctx.rotate(t ? -0.85 + lift * 0.71 : 0.055 * Math.sin(time * 3 + b.phase));
+      ctx.globalAlpha = 1 - Math.min(1, t / 3.5);
+      ctx.fillStyle = b.type === 2 ? '#b3cbd3' : '#0a1325';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 8, t ? 3.8 : 5.7, -0.24, 0, Math.PI * 2);
+      ctx.moveTo(10, -5);
+      ctx.arc(5, -5, 4.4, 0, Math.PI * 2);
+      ctx.moveTo(8, -6); ctx.lineTo(14, -4); ctx.lineTo(7, -3);
+      if (b.type === 1) {
+        ctx.moveTo(8, -8); ctx.lineTo(-2, -14); ctx.lineTo(3, -6);
+      }
+      ctx.moveTo(-4, -2); ctx.lineTo(-19, 1);
+      ctx.lineTo(b.type === 0 ? -9 : -18, 4);
+      ctx.lineTo(-20, b.type === 0 ? 10 : 6); ctx.lineTo(-3, 3);
+      ctx.fill();
+      for (var side = 0; side < 2; side++) {
+        var wing = t ? -(b.type === 2 ? 29 : 21) * (flap + 0.22 - side * 0.22) : 3;
+        var tip = t ? -13 - side * 8 : -10;
+        ctx.fillStyle = b.type === 2 ? (side ? '#7692aa' : '#d2e7ed') : (side ? '#233951' : '#0a1429');
+        ctx.beginPath();
+        ctx.moveTo(4, -2);
+        ctx.quadraticCurveTo(-1, wing * 0.82 - 5, tip, wing);
+        ctx.lineTo(tip + 6, wing * 0.55);
+        ctx.lineTo(tip + 1, wing * 0.73 + 2);
+        ctx.quadraticCurveTo(-6, 5, 4, 1);
+        ctx.fill();
+      }
+      ctx.fillStyle = b.type === 2 ? '#152238' : '#c2fff4';
+      ctx.fillRect(6, -6, 1.6, 1.6);
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
+  Renderer.prototype._drawGrass = function (ctx, off) {
+    var left = -off.x / off.zoom - 45, right = (this.width - off.x) / off.zoom + 45;
     var i;
     var fbG = this._themeFireBlend || 0;
     ctx.lineCap = 'round';
@@ -6543,27 +7226,32 @@
     // Clustered natural fern/grass blades (teal in Wind -> warm sun-scorched amber tips in Fire)
     for (i = 0; i < this._grass.length; i++) {
       var g = this._grass[i];
-      var tipX = g.x + Math.sin(g.angle) * g.h;
-      var tipY = g.y - Math.cos(g.angle) * g.h;
-      var ctrlX = g.x + Math.sin(g.angle * 0.35) * g.h * 0.55;
-      var ctrlY = g.y - g.h * 0.62;
-
-      var grad = ctx.createLinearGradient(g.x, g.y, tipX, tipY);
-      grad.addColorStop(0, gBaseCol);
-      grad.addColorStop(0.6, g.glow ? gMidGlow : gMidSoft);
-      grad.addColorStop(1, g.glow ? gTipGlow : gTipSoft);
-
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = g.width;
+      if (g.x < left || g.x > right) continue;
+      var grow = 1 - clamp((g.regrow - this._realTime) / 1.5, 0, 1);
+      var h = 3 + (g.h - 3) * grow;
+      var tipX = g.x + Math.sin(g.angle) * h;
+      var tipY = g.y - Math.cos(g.angle) * h;
+      var mid = g.x + Math.sin(g.angle * 0.45) * h * 0.55;
+      ctx.fillStyle = grow < 0.1 ? gBaseCol : g.glow ? gMidGlow : gMidSoft;
       ctx.beginPath();
-      ctx.moveTo(g.x, g.y + 1);
-      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
-      ctx.stroke();
+      ctx.moveTo(g.x - g.width * 0.5, g.y + 1);
+      ctx.quadraticCurveTo(mid - g.width, g.y - h * 0.67, tipX, tipY);
+      ctx.quadraticCurveTo(mid + g.width, g.y - h * 0.46, g.x + g.width * 0.5, g.y + 1);
+      ctx.fill();
+      if (grow > 0.3 && g.phase > 3.5) {
+        ctx.strokeStyle = g.glow ? gTipGlow : gTipSoft;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(lerp(tipX, mid, 0.42), lerp(tipY, g.y, 0.21));
+        ctx.stroke();
+      }
     }
 
     // Tiny bioluminescent cave mushrooms / buds
     for (i = 0; i < this._mushrooms.length; i++) {
       var m = this._mushrooms[i];
+      if (m.x < left || m.x > right) continue;
       var pulse = 0.68 + 0.32 * Math.sin(this._realTime * 2.4 + m.phase);
       var capX = m.x + m.lean;
       var capY = m.y - m.h;
@@ -6653,7 +7341,7 @@
     var dripCol = 'rgba(' + drR + ',' + drG + ',' + drB + ', 0.74)';
     for (i = 0; i < this._drips.length; i++) {
       var dr = this._drips[i];
-      if (!dr.active) continue;
+      if (!dr.active || dr.x < this._viewMinX || dr.x > this._viewMaxX) continue;
       ctx.fillStyle = dripCol;
       ctx.beginPath();
       ctx.ellipse(dr.x, dr.y, 1.6, 3.8, 0, 0, Math.PI * 2);
@@ -6679,6 +7367,7 @@
 
     for (var i = 0; i < orbs.length; i++) {
       var orb = orbs[i];
+      if (orb.homeX < this._viewMinX - 120 || orb.homeX > this._viewMaxX + 120) continue;
 
       if (orb.state === 'cooldown') {
         // Clean 2.5s respawn light ring filling around home position
@@ -6914,7 +7603,7 @@
       ctx.fillStyle = d.color;
       if (d.leaf) {
         ctx.beginPath();
-        ctx.ellipse(d.x, d.y, 4, 1.5, d.life * 11, 0, Math.PI * 2);
+        ctx.ellipse(d.x, d.y, d.clipping ? d.size : 4, 1.5, d.life * 11, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         continue;
@@ -7505,68 +8194,154 @@
 
   Renderer.prototype._drawWeather = function (ctx, state) {
     var zone = state.level.getBiomeIndex(state.player.x);
+    var pal = state.level.getPaletteIndex ? state.level.getPaletteIndex(state.player.x) : (zone % 4);
     var isFire = state.player.element === 'fire';
-    var tint = isFire ? '#ff7c24' : (['#8affc8', '#5acbff', '#ccaaff', '#ff993d', '#ff645d', '#ffe394', '#ff7a2b'][zone] || '#ff7a2b');
+    var tint = isFire ? '#ff7c24' : (['#8affc8', '#5acbff', '#ccaaff', '#ffe394'][pal] || '#8affc8');
     var time = this._realTime;
     ctx.save();
     ctx.fillStyle = tint;
     ctx.globalAlpha = isFire ? 0.055 : 0.045;
     ctx.fillRect(0, 0, this.width, this.height);
     for (var i = 0; i < 54; i++) {
-      var speed = isFire ? -68 : ([13, 52, 90, -44, -82, 24, -72][zone] || -60);
+      var speed = isFire ? -68 : ([15, 58, -48, 24][pal] || 20);
       var x = (i * 173 + Math.sin(time + i) * 25 - state.camera.x * 0.18) % this.width;
       var y = (i * 91 + time * speed - state.camera.y * 0.2) % this.height;
       ctx.save();
       ctx.translate((x + this.width) % this.width, (y + this.height) % this.height);
       ctx.globalAlpha = (isFire ? 0.24 : 0.16) + 0.16 * Math.sin(i + time * 2.5);
-      ctx.rotate(zone === 2 && !isFire ? 0.14 : time * 0.6 + i);
-      if (isFire || zone === 6) {
+      ctx.rotate(pal === 1 && !isFire ? 0.14 : time * 0.6 + i);
+      if (isFire || pal === 2) {
         ctx.fillStyle = i % 3 === 0 ? '#fff2b0' : i % 2 ? '#ff8a2b' : '#ff4818';
         ctx.beginPath();
         ctx.arc(0, 0, 1.4 + (i % 3) * 0.7, 0, Math.PI * 2);
         ctx.fill();
-      } else if (zone === 2) ctx.fillRect(0, 0, 1, 16);
-      else if (zone === 5 || zone === 0) {
+      } else if (pal === 1) ctx.fillRect(0, 0, 1, 14);
+      else if (pal === 3 || pal === 0) {
         ctx.beginPath();
-        ctx.ellipse(0, 0, zone === 5 ? 6 : 3, 1.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, pal === 3 ? 6 : 3, 1.6, 0, 0, Math.PI * 2);
         ctx.fill();
-      } else ctx.fillRect(0, 0, 2, zone === 1 ? 2 : 5);
+      } else ctx.fillRect(0, 0, 2, 4);
       ctx.restore();
     }
     ctx.restore();
   };
 
-  // Atlas coordinates. Ground enemies pivot at the feet, ranged ones at the eye.
-  var geodeFrames = {
-    walker: { x: 58, y: 278, w: 406, h: 310, pivot: 306, width: 46 },
-    wing: { x: 580, y: 106, w: 440, h: 478, pivot: 275, width: 54 },
-    boss: { x: 1117, y: 98, w: 432, h: 480, pivot: 261, width: 96 }
-  };
+  // Local silhouettes face right. Only visual joints move relative to the collision body.
+  var shell = new Path2D('M-21 5 Q-14 1 -16 -11 L-11 -8 Q-5 -18 7 -10 Q14 -6 14 5 Q-4 12 -21 5Z');
+  var carapace = new Path2D('M-19 3 Q-11 -2 -12 -12 Q-6 -7 1 -11 Q-4 -6 -3 3 Q-12 1 -19 3Z');
+  var facePlate = new Path2D('M2 4 Q1 -5 9 -10 L12 -15 L13 -8 Q21 -6 18 4 L14 10 L12 5 L8 9Z');
+  var feeler = new Path2D('M8 -7 Q14 -21 23 -16 Q14 -19 10 -6Z');
+  var mothWing = new Path2D('M3 0 C9 -15 22 -13 29 -21 Q28 -7 22 -3 L26 -3 Q20 7 7 5Z');
+  var wingMark = new Path2D('M6 1 Q15 -10 25 -15 Q20 -6 6 1 M9 2 Q18 -4 22 -3 Q17 1 9 2');
+  var mantle = new Path2D('M2 0 Q19 -4 21 12 L15 8 Q17 18 22 22 Q8 20 5 12 L5 22 Q-1 13 2 0Z');
+  var mask = new Path2D('M-11 -13 Q-3 -6 0 -11 Q3 -6 11 -13 L9 -1 Q9 5 4 6 L0 13 L-4 6 Q-9 5 -9 -1Z');
+  var horn = new Path2D('M5 -5 C15 -13 10 -19 20 -27 Q16 -19 18 -16 L24 -19 Q22 -12 16 -11 L9 -2Z');
+  var crown = new Path2D('M0 -9 L-5 -17 L-2 -16 L0 -26 L2 -16 L5 -17Z');
+  var visor = new Path2D('M-9 -5 Q-5 -1 0 -2 Q5 -1 9 -5 L6 2 L0 5 L-6 2Z');
+  var emberEye = new Path2D('M1 1 Q3 -2 7 -2 Q6 2 1 1Z');
+  var hornRidge = new Path2D('M7 -6 Q14 -10 15 -18 L14 -12 L19 -15Z');
+  var fold = new Path2D('M5 3 Q10 5 16 16 L10 11 L10 16 Q7 11 5 3Z');
+  var brow = new Path2D('M-3 -9 L0 -5 L3 -9 L0 -12Z');
+  var wingVein = new Path2D('M-15 1 Q-10 -1 -8 -7 Q-8 -2 -15 1 M-9 0 L-5 -7 L-6 -1Z');
 
-  function drawGeode(ctx, atlas, enemy, frame, flash) {
-    var scale = frame.width / frame.w;
-    if (enemy.kind === 'walker') {
-      ctx.translate(0, enemy.radius);
-      if (Math.cos(enemy.phase * 1.6) > 0) ctx.scale(-1, 1);
-      ctx.rotate(Math.sin(enemy.phase * 17) * 0.035);
-    } else if (enemy.kind === 'wing') {
-      ctx.rotate(Math.cos(enemy.phase * 1.6) * 0.12);
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.shadowBlur = enemy.warning ? 15 : 5;
-    ctx.shadowColor = enemy.warning ? '#ff973f' : '#80dfff88';
+  function drawCavernEnemy(ctx, e, flash) {
+    var t = e.phase, walker = e.kind === 'walker', wing = e.kind === 'wing';
+    var king = e.kind === 'boss', guard = king || e.kind === 'miniboss';
+    var charge = e.warning ? 1 - e.warning / 0.65 : 0;
+    var rage = guard && e.hp <= Math.ceil(e.maxHp / 2);
+    var breath = Math.sin(t * 3.9);
+    var ink = '#09101e', rim = rage ? '#ff936b' : '#7caaa8';
+    var bone = ctx.createLinearGradient(-7, -11, 7, 10);
+    bone.addColorStop(0, king ? '#fff5ca' : '#e8f9e9');
+    bone.addColorStop(0.54, king ? '#ffcb82' : wing ? '#a1d7d8' : '#a1bcb4');
+    bone.addColorStop(1, king ? '#a85a45' : '#476279');
+    var hot = e.warning ? '#fff9ad' : rage ? '#ff553a' : '#ff914d';
+    ctx.save();
+    ctx.lineJoin = ctx.lineCap = 'round';
     if (flash) ctx.filter = 'brightness(0) invert(1)';
-    else if (enemy.warning) ctx.filter = 'brightness(' + (1.65 - enemy.warning) + ')';
-    ctx.drawImage(atlas, frame.x, frame.y, frame.w, frame.h,
-      -frame.width / 2, -frame.pivot * scale, frame.width, frame.h * scale);
+    if (walker) {
+      var stride = Math.cos(t * 1.6);
+      var step = e.x * 0.23;
+      ctx.scale(stride < 0 ? -1 : 1, 1);
+      for (var leg = 0; leg < 4; leg++) {
+        var hip = leg * 6 - 11, cycle = step + leg * Math.PI;
+        var foot = hip + Math.sin(cycle) * 4;
+        ctx.beginPath();
+        ctx.moveTo(hip, 2);
+        ctx.lineTo(hip - 5, 9);
+        ctx.lineTo(foot, 16 - Math.max(0, Math.cos(cycle) * stride) * 4);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 4.5;
+        ctx.stroke();
+        ctx.strokeStyle = '#809c91';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.translate(0, 0.9 * Math.sin(step * 2) + 0.6 * breath);
+      paintPart(ctx, shell, '#233548', rim, 1.6);
+      paintPart(ctx, carapace, '#487367', ink, 1.5);
+      paintPart(ctx, wingVein, '#96c3a5');
+      ctx.save();
+      ctx.translate(-3, -7);
+      ctx.rotate(Math.sin(4 * t) * 0.14);
+      paintPart(ctx, thornLeaf, '#407b67', ink, 2);
+      paintPart(ctx, leafVein, '#9cb789');
+      ctx.restore();
+      paintPart(ctx, feeler, '#9ac2bd');
+      paintPart(ctx, facePlate, bone, ink, 2.6);
+      ctx.translate(8, 0);
+      ctx.scale(1.35, 1.55);
+    } else {
+      var beat = Math.sin(t * 18);
+      var lift = Math.cos(t * 3) * 0.13;
+      if (guard) ctx.scale(e.radius / 17, e.radius / 17);
+      if (wing) ctx.rotate(lift);
+      for (var side = -1; side <= 1; side += 2) {
+        ctx.save();
+        ctx.scale(side, 1);
+        ctx.rotate(0.08 * breath - charge * 0.32);
+        ctx.scale(wing ? 0.63 : 1, wing ? 0.83 : 1);
+        paintPart(ctx, mantle, king ? '#533047' : '#253452', rim, 1.3);
+        paintPart(ctx, fold, king ? '#9c5161' : '#395c71');
+        if (wing) {
+          ctx.scale(1.58, 1.2);
+          ctx.rotate(0.38 * beat - 0.32 * charge);
+          ctx.scale(1, 0.74 + 0.48 * beat);
+          paintPart(ctx, mothWing, '#3c6980', '#a0ddd3', 1.8);
+          paintPart(ctx, wingMark, '#94dad1');
+          ctx.translate(19, -6);
+          paintPart(ctx, emberEye, hot, ink, 2);
+        } else {
+          paintPart(ctx, horn, king ? '#ba814e' : '#577574', ink, 2.3);
+          paintPart(ctx, hornRidge, king ? '#ffcf87' : '#a1d2c2');
+        }
+        ctx.restore();
+      }
+      if (king) paintPart(ctx, crown, hot, ink, 2);
+      ctx.translate(0, breath * 1.1 - charge * 2);
+      ctx.scale(wing ? 0.86 : 1, 1);
+      paintPart(ctx, mask, bone, ink, 2.8);
+      if (guard) paintPart(ctx, brow, hot, ink, 1.4);
+      paintPart(ctx, visor, '#18132a');
+    }
+    var blink = (t + e.home.x * 0.013) % 3.6;
+    ctx.scale(1, !e.warning && blink < 0.12 ? 0.18 + Math.abs(blink - 0.06) * 13 : 1 + charge);
+    ctx.shadowColor = '#ff481e';
+    ctx.shadowBlur = e.warning ? 10 : 4;
+    paintPart(ctx, emberEye, hot, '#54202a', 1.3);
+    if (!walker) {
+      ctx.scale(-1, 1);
+      paintPart(ctx, emberEye, hot, '#54202a', 1.3);
+    }
+    ctx.restore();
   }
 
   Renderer.prototype._drawEnemies = function (ctx, level) {
-    var atlas = this._enemyAtlas;
+    var minX = this._viewMinX;
+    var maxX = this._viewMaxX;
     ctx.save();
     level.secrets.forEach(function (secret) {
-      if (secret.found) return;
+      if (secret.found || secret.x < minX || secret.x > maxX) return;
       ctx.save();
       ctx.translate(secret.x, secret.y);
       ctx.rotate(Math.PI / 4);
@@ -7583,32 +8358,19 @@
       // Real time keeps the flash short even while simulation is in hitstop.
       var age = enemy.struckAt === undefined ? Infinity : now - enemy.struckAt;
       var flash = age < 33;
-      if (!enemy.hp && !flash) return;
+      if ((!enemy.hp && !flash) || enemy.x < minX - 120 || enemy.x > maxX + 120) return;
       var kick = Math.max(0, 1 - age / 120);
-      kick *= kick * (enemy.kind === 'boss' ? 6 : 10);
+      kick *= kick * (enemy.kind === 'boss' || enemy.kind === 'miniboss' ? 6 : 10);
       ctx.save();
       ctx.translate(enemy.x + (enemy.kickX || 0) * kick, enemy.y + (enemy.kickY || 0) * kick);
       var r = enemy.radius;
-      if (enemy.kind === 'boss') {
-        var bossHalf = Math.ceil((enemy.maxHp || 12) * 0.5);
-        ctx.strokeStyle = '#ffd08c';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, 47, 0, Math.PI * 2);
-        ctx.stroke();
-        for (var spike = 0; spike < 8; spike++) {
-          ctx.rotate(Math.PI / 4);
-          ctx.fillStyle = enemy.hp <= bossHalf ? '#ff6558' : '#ffc573';
-          ctx.fillRect(-2, -56, 4, 13);
-        }
-      }
       if (enemy.warning) {
         var warnHalf = Math.ceil((enemy.maxHp || 12) * 0.5);
         ctx.save();
         ctx.rotate(enemy.aim);
         ctx.fillStyle = 'rgba(255,103,81,' + (0.78 - enemy.warning) + ')';
         ctx.fillRect(0, -1, 370, 2);
-        if (enemy.kind === 'boss' && enemy.hp <= warnHalf) {
+        if ((enemy.kind === 'boss' || enemy.kind === 'miniboss') && enemy.hp <= warnHalf) {
           ctx.rotate(-0.35);
           ctx.fillRect(0, -1, 370, 2);
           ctx.rotate(0.7);
@@ -7649,36 +8411,7 @@
         ctx.restore();
         return;
       }
-      if (atlas.complete && atlas.naturalWidth && geodeFrames[enemy.kind]) {
-        drawGeode(ctx, atlas, enemy, geodeFrames[enemy.kind], flash);
-        ctx.restore();
-        return;
-      }
-      ctx.fillStyle = flash ? '#ffffff' : '#281832';
-      ctx.strokeStyle = enemy.warning ? '#fff8ab' : '#ff806c';
-      ctx.lineWidth = 2;
-      for (var side = -1; side <= 1; side += 2) {
-        var lift = enemy.kind === 'walker' ? 0.8 : -1.4 + Math.sin(enemy.phase * 12) * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, -r * 0.5);
-        ctx.lineTo(side * r * 1.6, lift * r);
-        ctx.lineTo(side * r, r * 0.48);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffb375';
-      ctx.shadowColor = '#ff5035';
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * 0.54, r * (enemy.warning ? 0.42 : 0.23), 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#51162a';
-      ctx.fillRect(-2, -r * 0.24, 4, r * 0.48);
+      drawCavernEnemy(ctx, enemy, flash);
       ctx.restore();
     });
     ctx.fillStyle = '#ffb583';
@@ -7737,7 +8470,7 @@
     ctx.shadowBlur = 4;
     ctx.font = '16px "Courier New", monospace';
     ctx.fillStyle = '#d8d4cc';
-    ctx.fillText(formatTime(state.runTime), 18, 17);
+    ctx.fillText(formatTime(state.runTime) + (state.fireTrial ? ' · DENEME' : ''), 18, 17);
     ctx.font = '13px "Courier New", monospace';
     ctx.fillText(fire ? 'ALEV · UÇUŞ' : 'RUH · ATILMA', 18, 43);
     ctx.strokeStyle = danger ? '#b35040' : '#a9a8a0';
@@ -7748,7 +8481,7 @@
     ctx.fillRect(141, 67, 7, 1);
     ctx.fillStyle = '#d8d4cce0';
     ctx.fillText('Düşme   ' + state.falls, 18, 79);
-    ctx.fillText('Kristal ' + state.level.crystalsBroken + '/' + state.level.totalCrystals, 18, 96);
+    ctx.fillText('Mühür   ' + state.level.crystalsBroken + '/' + state.level.totalCrystals, 18, 96);
     var found = state.level.secrets.filter(function (secret) { return secret.found; }).length;
     if (found) ctx.fillText('Töz     ' + found + '/' + state.level.secrets.length, 18, 113);
     if (p.chain > 1) {
@@ -7756,15 +8489,29 @@
       ctx.fillRect(18, 148, 76 * clamp(p.chainTime / cfg.CHAIN_WINDOW, 0, 1), 1);
     }
     var boss = state.level.boss;
-    if (boss && boss.hp && p.x > 12020) {
+    var hudGuardian = null;
+    if (boss && boss.hp && p.x > (state.level.bossArenaX || 12020)) {
+      hudGuardian = boss;
+    } else if (state.level.enemies) {
+      for (var mi = 0; mi < state.level.enemies.length; mi++) {
+        var me = state.level.enemies[mi];
+        if (me.kind === 'miniboss' && me.hp > 0 && Math.abs(p.x - me.home.x) < 580) {
+          hudGuardian = me;
+          break;
+        }
+      }
+    }
+    if (hudGuardian) {
       var mid = this.width / 2;
       var y = this.width < 600 ? 205 : 119;
       ctx.textAlign = 'center';
-      ctx.fillText('ZİRVE BEKÇİSİ', mid, y);
-      var total = boss.home.hp || 12;
+      ctx.fillText(hudGuardian.name || 'ZİRVE BEKÇİSİ', mid, y);
+      var total = hudGuardian.home.hp || 12;
+      var barW = hudGuardian.kind === 'boss' ? 240 : 196;
+      var segW = barW / total;
       for (var i = 0; i < total; i++) {
-        ctx.fillStyle = i < boss.hp ? '#ba6753' : '#423739';
-        ctx.fillRect(mid - 108 + i * 216 / total, y + 18, 216 / total - 2, 4);
+        ctx.fillStyle = i < hudGuardian.hp ? '#ba6753' : '#423739';
+        ctx.fillRect(mid - barW * 0.5 + i * segW, y + 18, Math.max(2, segW - 2), 4);
       }
     }
     ctx.restore();

@@ -4,8 +4,8 @@
   Level.prototype.resetEncounters = function () {
     this.enemies = this.enemyDefs.map(function (def) {
       return {
-        kind: def.kind, x: def.x, y: def.y, home: def,
-        radius: def.kind === 'boss' ? 32 : def.kind === 'emberDummy' ? 22 : 16,
+        kind: def.kind, name: def.name || '', x: def.x, y: def.y, home: def,
+        radius: def.kind === 'boss' ? 32 : def.kind === 'miniboss' ? 26 : def.kind === 'emberDummy' ? 22 : 16,
         hp: def.hp, maxHp: def.hp, phase: 0, flash: 0, lastHit: -1, cooldown: 1.4,
         warning: 0, aim: 1, respawnTimer: 0
       };
@@ -13,6 +13,25 @@
     this.boss = this.enemies.find(function (enemy) { return enemy.kind === 'boss'; });
     this.shots = [];
     this.playerShots = [];
+  };
+
+  Level.prototype._unlockMiniBossGates = function (enemyIdx, camera, particles, callbacks) {
+    if (!this.crystals) return;
+    for (var i = 0; i < this.crystals.length; i++) {
+      var cr = this.crystals[i];
+      if (cr.broken || cr.lockedBy !== enemyIdx) continue;
+      cr.broken = true;
+      cr.solid = false;
+      this.crystalsBroken++;
+      var cx = cr.x + cr.w * 0.5;
+      var cy = cr.y + cr.h * 0.5;
+      if (particles) {
+        particles.spawnRing(cx, cy, 12, 92, 0.40, '#ffd269', 3.4);
+        particles.spawnBurst(cx, cy, 24, 120, 340, '#ffe89a', 2.2, 4.6, 0.24, 0.52);
+      }
+      if (camera) camera.shake(5.5, 0.16);
+      if (callbacks && callbacks.onCrystalBreak) callbacks.onCrystalBreak(true);
+    }
   };
 
   Level.prototype.spawnFireball = function (x, y, dx, dy) {
@@ -84,7 +103,7 @@
         var previousHp = enemy.hp;
         enemy.hp = Math.max(0, enemy.hp - attack.damage);
         var halfHp = Math.ceil((enemy.maxHp || 12) * 0.5);
-        if (enemy.kind === 'boss' && previousHp > halfHp && enemy.hp <= halfHp) {
+        if ((enemy.kind === 'boss' || enemy.kind === 'miniboss') && previousHp > halfHp && enemy.hp <= halfHp) {
           enemy.cooldown = 0;
           enemy.warning = 0;
         }
@@ -93,10 +112,16 @@
         player.onAttackHit({ cx: enemy.x, cy: enemy.y }, attack.type, camera, particles, callbacks);
         if (!enemy.hp) {
           if (enemy.kind === 'boss') this.shots.length = 0;
+          if (enemy.kind === 'miniboss') {
+            this.shots.length = 0;
+            this._unlockMiniBossGates(i, camera, particles, callbacks);
+          }
           continue;
         }
       }
-      if (enemy.kind !== 'walker' && enemy.kind !== 'emberDummy' && distance < 420 && (enemy.kind !== 'boss' || center.x > 12120)) {
+      var bossTriggerX = this.bossArenaX || 12120;
+      var engageRange = enemy.kind === 'miniboss' ? 480 : 420;
+      if (enemy.kind !== 'walker' && enemy.kind !== 'emberDummy' && distance < engageRange && (enemy.kind !== 'boss' || center.x > bossTriggerX)) {
         enemy.cooldown -= dt;
         if (enemy.cooldown <= 0 && !enemy.warning) {
           enemy.warning = 0.65;
@@ -106,7 +131,7 @@
           enemy.warning = Math.max(0, enemy.warning - dt);
           if (!enemy.warning) {
             this.fireVolley(enemy);
-            enemy.cooldown = enemy.kind === 'boss' ? 1.25 : 2.2;
+            enemy.cooldown = enemy.kind === 'boss' ? 1.25 : enemy.kind === 'miniboss' ? 1.55 : 2.2;
           }
         }
       } else {
@@ -141,7 +166,8 @@
         particles.spawnBurst(fb.x - Math.cos(fb.angle) * 14, fb.y - Math.sin(fb.angle) * 14, 2, 35, 115, '#ffd166', 1.4, 2.8, 0.14, 0.28);
       }
 
-      // 1. Pierce & shatter any crystal (thin, heavy, ash) in path
+      // 1. Pierce & shatter any unlocked crystal/seal in path (mini-boss locked gates block Katon!)
+      var blockedByLockedGate = false;
       for (var ci = 0; ci < this.crystals.length; ci++) {
         var cr = this.crystals[ci];
         if (cr.broken) continue;
@@ -149,6 +175,11 @@
         var nearY = fb.y < cr.y ? cr.y : fb.y > cr.y + cr.h ? cr.y + cr.h : fb.y;
         var cdx = fb.x - nearX, cdy = fb.y - nearY;
         if (cdx * cdx + cdy * cdy <= fb.radius * fb.radius) {
+          if (cr.lockedBy >= 0 && this.enemies && this.enemies[cr.lockedBy] && this.enemies[cr.lockedBy].hp > 0) {
+            cr.deflectTimer = 0.30;
+            blockedByLockedGate = true;
+            break;
+          }
           cr.broken = true;
           cr.solid = false;
           this.crystalsBroken++;
@@ -182,12 +213,16 @@
           var prevHp = en.hp;
           en.hp = Math.max(0, en.hp - fb.damage);
           var halfHpFb = Math.ceil((en.maxHp || 12) * 0.5);
-          if (en.kind === 'boss' && prevHp > halfHpFb && en.hp <= halfHpFb) {
+          if ((en.kind === 'boss' || en.kind === 'miniboss') && prevHp > halfHpFb && en.hp <= halfHpFb) {
             en.cooldown = 0;
             en.warning = 0;
           }
           en.flash = 0.32;
           if (!en.hp && en.kind === 'boss') this.shots.length = 0;
+          if (!en.hp && en.kind === 'miniboss') {
+            this.shots.length = 0;
+            this._unlockMiniBossGates(ei, camera, particles, callbacks);
+          }
           if (particles) {
             particles.spawnRing(en.x, en.y, 10, 62, 0.26, '#ff8a2b', 2.8);
             particles.spawnBurst(en.x, en.y, 16, 100, 300, '#ffd166', 2.0, 4.0, 0.16, 0.38);
@@ -197,8 +232,8 @@
         }
       }
 
-      // 4. Explode dramatically on solid platform wall or max lifetime
-      var hitWall = this.isShotBlocked(fb);
+      // 4. Explode dramatically on solid platform wall, locked gate, or max lifetime
+      var hitWall = blockedByLockedGate || this.isShotBlocked(fb);
       if (hitWall || fb.life >= fb.maxLife) {
         if (particles) {
           particles.spawnRing(fb.x, fb.y, 12, 92, 0.34, '#ff541a', 3.6);
@@ -215,8 +250,9 @@
   };
 
   Level.prototype.isShotBlocked = function (shot) {
-    for (var i = 0; i < this.platforms.length; i++) {
-      var p = this.platforms[i];
+    var plats = this.getNearbyPlatforms ? this.getNearbyPlatforms(shot.x - 16, shot.x + 16) : this.platforms;
+    for (var i = 0; i < plats.length; i++) {
+      var p = plats[i];
       if (p.solid && shot.x >= p.x && shot.x <= p.x + p.w &&
           shot.y >= p.y && shot.y <= p.y + p.h) return true;
     }
@@ -225,7 +261,7 @@
 
   Level.prototype.fireVolley = function (enemy) {
     var halfHp = Math.ceil((enemy.maxHp || 12) * 0.5);
-    var spread = enemy.kind === 'boss' && enemy.hp <= halfHp ? 1 : 0;
+    var spread = (enemy.kind === 'boss' || enemy.kind === 'miniboss') && enemy.hp <= halfHp ? 1 : 0;
     for (var i = -spread; i <= spread; i++) {
       var angle = enemy.aim + i * 0.35;
       this.shots.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 245,

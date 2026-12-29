@@ -80,6 +80,7 @@
     DIVE_SPEED: 760,
     LEDGE_REACH: 24,
     DASH_DURATION: 0.16,
+    HEAVY_CHARGE_TIME: 0.96,
     CYCLONE_CHORD_TIME: 0.04,
     DASH_COOLDOWN: 0.14,
     DASH_END_SPEED: 420,
@@ -114,9 +115,9 @@
     CAMERA_ZOOM_SMOOTH: 1.6,
     CAMERA_BOUNDS: {
       minX: -40,
-      maxX: 13260,
-      minY: -1280,
-      maxY: 740
+      maxX: 92480,
+      minY: -2930,
+      maxY: 960
     },
 
     // Visual palette (Hollow Knight & Ori inspired atmospheric cave palette)
