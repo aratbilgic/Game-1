@@ -125,16 +125,9 @@
       run: this._loadImage('assets/player/run.png?v=4'),
       jump: this._loadImage('assets/player/jump.png?v=4')
     };
-    this._farCave = this._loadImage('assets/bg_far_cave.png');
-    this._midCave = this._loadImage('assets/bg_mid_silhouettes.png');
-    this._stonePattern = null;
-    var self = this;
-    this._loadImage('assets/tex_stone_crystal.png', function (img) {
-      var pattern = self.ctx.createPattern(img, 'repeat');
-      if (!pattern || !pattern.setTransform || !window.DOMMatrix) return;
-      pattern.setTransform(new DOMMatrix().scale(0.4));
-      self._stonePattern = pattern;
-    });
+    this._depth = new window.Game.DepthScene();
+    this._stone = new window.Game.StoneArt();
+    this._acid = new window.Game.AcidArt();
     this._spriteAnim = {
       state: 'idle',
       frame: 0,
@@ -217,6 +210,8 @@
       wallSide: 1,
       wallClimbing: false,
       wallFxTimer: 0,
+      gripPhase: 0,
+      gripAge: 0,
       prevClinging: false,
       // 360-degree acrobatic somersault (wall-jump / double-jump / spore)
       flipActive: false,
@@ -301,77 +296,6 @@
     var rand = mulberry32(20261222);
     var i;
 
-    // Distant ruined arches & pillars (parallax layer 1)
-    this._farArches = [];
-    for (i = 0; i < 18; i++) {
-      this._farArches.push({
-        x: i * 320 + rand() * 90,
-        w: 150 + rand() * 140,
-        h: 420 + rand() * 260,
-        pillarW: 26 + rand() * 24,
-        broken: rand() > 0.55,
-        hasGlow: rand() > 0.5
-      });
-    }
-
-    // Mid-far cavern rock ridges (parallax layer 2)
-    this._midRocks = [];
-    for (i = 0; i < 24; i++) {
-      this._midRocks.push({
-        x: i * 240 + rand() * 60,
-        w: 180 + rand() * 180,
-        h: 220 + rand() * 260,
-        peakOffset: 0.28 + rand() * 0.44,
-        isCeiling: i % 3 === 0
-      });
-    }
-
-    // Mid hanging vines / roots (parallax layer 3)
-    this._vines = [];
-    for (i = 0; i < 34; i++) {
-      this._vines.push({
-        x: i * 165 + rand() * 90,
-        len: 95 + rand() * 210,
-        swayAmp: 7 + rand() * 12,
-        swaySpeed: 0.7 + rand() * 0.9,
-        phase: rand() * Math.PI * 2,
-        thickness: 1.4 + rand() * 1.8,
-        glowTip: rand() > 0.45,
-        nodes: 3 + Math.floor(rand() * 3)
-      });
-    }
-
-    // Volumetric god rays (diagonal breathing shafts)
-    this._godRays = [];
-    for (i = 0; i < 7; i++) {
-      this._godRays.push({
-        x: i * 380 + rand() * 140,
-        w: 90 + rand() * 150,
-        skew: 160 + rand() * 120,
-        alpha: 0.045 + rand() * 0.055,
-        speed: 0.35 + rand() * 0.45,
-        phase: rand() * Math.PI * 2,
-        tint: rand() > 0.3 ? 'cyan' : 'pale'
-      });
-    }
-
-    // Floating bioluminescent spores / fireflies
-    this._spores = [];
-    for (i = 0; i < 56; i++) {
-      var depth = 0.25 + rand() * 0.95;
-      this._spores.push({
-        x: rand() * 2000,
-        y: rand() * 1200,
-        size: (1.2 + rand() * 2.4) * (0.65 + depth * 0.5),
-        depth: depth,
-        driftX: (rand() - 0.5) * 14,
-        driftY: -6 - rand() * 14,
-        pulseSpeed: 1.2 + rand() * 2.2,
-        phase: rand() * Math.PI * 2,
-        hue: rand() > 0.22 ? 'cyan' : 'amber'
-      });
-    }
-
     // Speed lines pool for Dash / Bash
     this._speedLines = [];
     for (i = 0; i < 16; i++) {
@@ -384,20 +308,6 @@
       });
     }
 
-    // Foreground parallax framing silhouettes (1.22x speed, only very bottom & top edges)
-    this._fgRocks = [];
-    for (i = 0; i < 14; i++) {
-      this._fgRocks.push({
-        x: i * 480 + rand() * 180,
-        w: 140 + rand() * 160,
-        h: 48 + rand() * 58,
-        peak: 0.3 + rand() * 0.4,
-        isTop: i % 3 === 0,
-        hasVine: rand() > 0.45,
-        vineLen: 55 + rand() * 75,
-        phase: rand() * Math.PI * 2
-      });
-    }
   };
 
   // Keep the entire resting flock clear of tutorial text and seal doors.
@@ -421,7 +331,7 @@
     return best;
   }
 
-  Renderer.prototype._buildPlatformCache = function (platforms, hints, seals) {
+  Renderer.prototype._buildPlatformCache = function (platforms, hints, seals, thorns) {
     if (this._platformCache && this._platformCache.count === platforms.length) {
       if (this._platformCache.source !== platforms) {
         this._platformCache.source = platforms;
@@ -432,143 +342,8 @@
       return;
     }
 
-    var entries = [];
-    for (var i = 0; i < platforms.length; i++) {
-      var p = platforms[i];
-      var rand = mulberry32(104729 + i * 7919 + Math.round(p.x) * 13);
-
-      // Subtle organic stone notches along sides/bottom (never shifts walkable top edge)
-      var topCracks = [];
-      var mossTufts = [];
-      var innerFacets = [];
-      var bottomJags = [];
-
-      var step;
-      for (step = 18; step < p.w - 18; step += 28 + rand() * 48) {
-        if (rand() > 0.38) {
-          mossTufts.push({
-            x: p.x + step,
-            w: 14 + rand() * 26,
-            drop: 5 + rand() * 11,
-            highlight: rand() > 0.4
-          });
-        }
-        if (rand() > 0.72) {
-          topCracks.push({
-            x: p.x + step,
-            len: 10 + rand() * 20,
-            dx: (rand() - 0.5) * 10
-          });
-        }
-      }
-
-      // Inner stone facet polygons for carved silhouette depth
-      var facetCount = Math.max(2, Math.floor((p.w * p.h) / 28000));
-      for (var f = 0; f < Math.min(facetCount, 9); f++) {
-        var fx = p.x + 12 + rand() * Math.max(10, p.w - 60);
-        var fy = p.y + 12 + rand() * Math.max(10, p.h - 50);
-        var fw = 30 + rand() * Math.min(110, p.w * 0.4);
-        var fh = 20 + rand() * Math.min(80, p.h * 0.4);
-        innerFacets.push({
-          x1: fx,
-          y1: fy,
-          x2: fx + fw * (0.6 + rand() * 0.4),
-          y2: fy + fh * 0.15,
-          x3: fx + fw,
-          y3: fy + fh,
-          x4: fx + fw * 0.1,
-          y4: fy + fh * (0.7 + rand() * 0.3)
-        });
-      }
-
-      // Organic stone rock polygon (natural jagged sides + stalactite bottom + hanging roots)
-      var leftEdge = [];
-      var rightEdge = [];
-      var bottomJags = [];
-      var hangingRoots = [];
-      var strataLines = [];
-      var mossCap = [];
-
-      var yStep;
-      var sideSteps = Math.max(2, Math.floor(p.h / 34));
-      for (yStep = 1; yStep < sideSteps; yStep++) {
-        var frac = yStep / sideSteps;
-        var sy = p.y + frac * p.h;
-        // Keep tall wall-jumpable faces clean (tiny subtle stone texture only)
-        var jagAmp = p.h >= 200 ? 2.2 : 7.5;
-        leftEdge.push({ x: p.x - rand() * jagAmp, y: sy });
-        rightEdge.push({ x: p.x + p.w + rand() * jagAmp, y: sy });
-      }
-
-      // Bottom edge with organic stalactite points
-      for (step = 0; step <= p.w; step += 22 + rand() * 24) {
-        var isEnd = step === 0 || step >= p.w - 10;
-        var stalactite = !isEnd && p.h < 260 && rand() > 0.74 ? 14 + rand() * 22 : (rand() - 0.3) * 14;
-        bottomJags.push({
-          x: p.x + Math.min(step, p.w),
-          dy: isEnd ? 0 : stalactite
-        });
-      }
-      if (bottomJags[bottomJags.length - 1].x < p.x + p.w) {
-        bottomJags.push({ x: p.x + p.w, dy: 0 });
-      }
-
-      // Delicate hanging roots underneath floating platforms
-      if (p.h < 250 && p.w > 130) {
-        for (step = 26; step < p.w - 26; step += 42 + rand() * 54) {
-          if (rand() > 0.42) {
-            hangingRoots.push({
-              x: p.x + step,
-              y: p.y + p.h - 2,
-              len: 22 + rand() * 44,
-              sway: 3 + rand() * 5,
-              phase: rand() * Math.PI * 2
-            });
-          }
-        }
-      }
-
-      // Subtle sedimentary / ancient stone strata lines inside rock body
-      for (yStep = 24; yStep < p.h - 20; yStep += 26 + rand() * 26) {
-        var sx1 = p.x + 10 + rand() * Math.max(8, p.w * 0.25);
-        var sx2 = sx1 + Math.min(p.w - 24, 38 + rand() * (p.w * 0.45));
-        strataLines.push({
-          x1: sx1,
-          y1: p.y + yStep,
-          x2: Math.min(p.x + p.w - 10, sx2),
-          y2: p.y + yStep + (rand() - 0.5) * 6
-        });
-      }
-
-      // Organic undulating moss cap along walkable top surface
-      for (step = 0; step <= p.w; step += 16 + rand() * 14) {
-        mossCap.push({
-          x: p.x + Math.min(step, p.w),
-          drop: 4 + rand() * 9
-        });
-      }
-      if (mossCap[mossCap.length - 1].x < p.x + p.w) {
-        mossCap.push({ x: p.x + p.w, drop: 5 });
-      }
-
-      // Detect if platform is a tall wall-jumpable surface
-      var isTallWall = p.h >= 200;
-
-      entries.push({
-        p: p,
-        topCracks: topCracks,
-        mossTufts: mossTufts,
-        innerFacets: innerFacets,
-        leftEdge: leftEdge,
-        rightEdge: rightEdge,
-        bottomJags: bottomJags,
-        hangingRoots: hangingRoots,
-        strataLines: strataLines,
-        mossCap: mossCap,
-        isTallWall: isTallWall
-      });
-    }
-
+    var entries = platforms.map(function () { return {}; });
+    var i;
     // Clustered organic fern/grass tufts + tiny bioluminescent cave mushrooms on walkable tops
     this._grass = [];
     this._mushrooms = [];
@@ -578,7 +353,11 @@
     for (i = 0; i < platforms.length; i++) {
       var gp = platforms[i];
       if (gp.crumble || gp.w < 80) continue;
-      var perch = gp.w >= 200 ? perchOffset(gp, hints, seals) : null;
+      var bed = thorns.find(function (b) {
+        return b.y + b.h === gp.y && b.x >= gp.x && b.x + b.w <= gp.x + gp.w;
+      });
+      entries[i].bed = bed;
+      var perch = !bed && gp.w >= 200 ? perchOffset(gp, hints, seals) : null;
       entries[i].perch = perch;
       if (perch !== null) {
         var species = flockCount++ % 3;
@@ -591,6 +370,7 @@
         }
       }
       for (var gx = gp.x + 8; gx < gp.x + gp.w - 8; gx += 10 + gRand() * 14) {
+        if (bed && gx >= bed.x - 42 && gx <= bed.x + bed.w + 42) continue;
         if (gRand() > 0.12) {
           // Cluster of varied curved blades radiating from one natural root
           var blades = 4 + Math.floor(gRand() * 3);
@@ -906,6 +686,10 @@
     var justLanded = player.onGround && !sp.prevOnGround && sp.prevVy > 130;
     var justAttached = clinging && !sp.prevClinging;
     var justDetached = !clinging && sp.prevClinging;
+    var slip = clamp(player.vy / window.Game.Config.WALL_SLIDE_MAX_SPEED, 0, 1);
+    if (justAttached) sp.gripPhase = 0;
+    sp.gripAge = clinging ? sp.gripAge + dt : 0;
+    if (clinging) sp.gripPhase += dt * slip * 15;
 
     // Detect Wall-Jump (wallControlTimer reset to 0) OR mid-air jump / double-jump / bounce spore impulse
     var wallJumpTriggered =
@@ -1579,10 +1363,10 @@
       tHipY = -10.5 + Math.cos(cp) * 1.2;
       tChestX = 4.5;
       tChestY = -10.5 - Math.cos(cp) * 1.0;
-      tHeadX = 12.2;
-      tHeadY = -13.8;
+      tHeadX = 12 + reach1 * 0.65;
+      tHeadY = -14.5 + Math.cos(cp) * 0.65;
       tArch = Math.sin(cp) * 2.4;
-      tHeadTilt = -0.10;
+      tHeadTilt = 1.46 + reach1 * 0.055;
 
       // Diagonal pairs alternate gripping (ly = 0) and reaching (ly = -4.5)
       tFlX = 11.5 + reach1 * 5.0;
@@ -1595,20 +1379,22 @@
       tBrX = -9.5 + reach1 * 4.8;
       tBrY = -Math.max(0, Math.cos(cp)) * 4.2;
     } else if (sp.state === 'wallSlide') {
-      // Tense claw grip sliding down: front claws dug high into wall, rear paws braced firmly
-      tHipX = -9.5;
-      tHipY = -10.5;
-      tChestX = 4.0;
-      tChestY = -10.2;
-      tHeadX = 11.8;
-      tHeadY = -13.5;
-      tArch = -1.4;
-      tHeadTilt = -0.06;
-
-      tFlX = 14.5; tFlY = 0;
-      tFrX = 10.5; tFrY = 0;
-      tBlX = -8.5; tBlY = 0;
-      tBrX = -12.5; tBrY = 0;
+      // Local X runs up the wall. Absorb the catch, then alternate paw pressure.
+      var catchIn = Math.sin(Math.min(1, sp.gripAge / 0.18) * Math.PI);
+      var grip = Math.sin(sp.gripPhase) * slip;
+      var inhale = Math.sin(sp.gripAge * 4.8);
+      tHipX = -9.2 - slip * 1.6 + catchIn * 2.5;
+      tHipY = -9.4 - grip * 0.8;
+      tChestX = 3.6 - catchIn * 1.7 + inhale * 0.45;
+      tChestY = -10.4 + catchIn * 2.2;
+      tHeadX = 12 - catchIn * 2 + inhale * 0.6;
+      tHeadY = -14.8 + catchIn * 1.6 - slip * 0.9;
+      tArch = -1.8 + grip * 0.65;
+      tHeadTilt = 1.46 + slip * 0.09 + grip * 0.036;
+      tFlX = 13.8 + grip * 2.6; tFlY = -Math.max(0, grip) * 1.7;
+      tFrX = 7.6 - grip * 2.4; tFrY = Math.min(0, grip) * 1.7;
+      tBlX = -6.2 - grip * 1.4; tBlY = 0;
+      tBrX = -13.8 + grip * 1.5; tBrY = 0;
     } else if (sp.state === 'dash' || sp.state === 'bashLaunch') {
       // Sleek stretched energy arrow along travel vector
       tHipX = -11.5;
@@ -1803,9 +1589,10 @@
     }
 
     // 9. Update Verlet Ears (2 long spirit ears) & Multi-Segment Tail (7 nodes)
-    var earFRoot = this._headPoint(-3.2, -5.4);
-    var earBRoot = this._headPoint(1.1, -6.1);
-    var tailRoot = this._spiritToWorld(sp.hipX - 4.5, sp.hipY - 0.5);
+    // Embed the chain roots inside the skull and pelvis, including during a wall turn.
+    var earFRoot = this._headPoint(-3.2 - wb * 0.35, -3.8 + wb * 0.65);
+    var earBRoot = this._headPoint(1.1 + wb * 2.35, -4.3 + wb * 1.15);
+    var tailRoot = this._spiritToWorld(sp.hipX - 1.6 + wb * 0.9, sp.hipY - 0.65);
 
     var facingSign = sp.flipX >= 0 ? 1 : -1;
     var needSnap = !sp.initialized;
@@ -1859,11 +1646,10 @@
       earStiff = 1650;
       earGrav = 0;
     } else if (clinging) {
-      // Swept gently back-down away from wall
-      earDirX = -sp.wallSide * 0.72;
-      earDirY = 0.68;
-      earStiff = 460;
-      earGrav = 120;
+      earDirX = -sp.wallSide * (0.65 + 0.1 * Math.sin(sp.gripPhase));
+      earDirY = -0.76 - slip * 0.2;
+      earStiff = 740;
+      earGrav = 36;
     } else if (sp.state === 'run') {
       earDirX = -facingSign * 0.94;
       earDirY = -0.32 + Math.sin(sp.runPhase * 2) * 0.14;
@@ -1892,7 +1678,7 @@
     var earWindY = breezeY + updraftY + fallLiftY - player.vy * 0.28;
     if (sp.state === 'attack') earStiff *= 1.65;
     this._stepVerletChain(sp.earFront, earFRoot.x, earFRoot.y, 5.2, earGrav, earWindX, earWindY, earDirX, earDirY, earStiff, 0.84, dt);
-    var earSpread = sp.state === 'idle' || sp.state === 'apex' ? 0.36 : 0.09;
+    var earSpread = clinging ? 0.72 : sp.state === 'idle' || sp.state === 'apex' ? 0.36 : 0.09;
     this._stepVerletChain(sp.earBack, earBRoot.x, earBRoot.y, 4.8, earGrav, earWindX * 0.9, earWindY * 0.9, earDirX + facingSign * earSpread, earDirY - 0.15, earStiff * 0.92, 0.83, dt);
 
     // During left-click charge, keep tail extending behind the body; spin uses outward orbital tail.
@@ -1928,8 +1714,8 @@
       tailGrav = 0;
     } else if (clinging) {
       // Freely hanging downward & fluttering gently away from wall
-      tailDirX = -sp.wallSide * 0.26 + Math.sin(this._realTime * 4.5) * 0.22;
-      tailDirY = 0.96;
+      tailDirX = -sp.wallSide * (0.36 + slip * 0.42 + Math.sin(this._realTime * 5) * 0.16);
+      tailDirY = 0.96 - slip * 0.46;
       tailStiff = 260;
       tailGrav = 480;
     } else if (sp.state === 'run') {
@@ -1960,6 +1746,19 @@
     var tailWindX = breezeX + tailWaveX - player.vx * 0.58;
     var tailWindY = breezeY + tailWaveY + updraftY + fallLiftY - player.vy * 0.34;
     this._stepVerletChain(sp.tail, tailRoot.x, tailRoot.y, tailSegLen, tailGrav, tailWindX, tailWindY, tailDirX, tailDirY, tailStiff, 0.85, dt);
+    if (clinging) {
+      // Limit only free nodes. Reset horizontal velocity at contact to avoid rebound.
+      for (var chainIndex = 0; chainIndex < 3; chainIndex++) {
+        var chain = chainIndex === 0 ? sp.earFront : chainIndex === 1 ? sp.earBack : sp.tail;
+        for (var nodeIndex = 1; nodeIndex < chain.length; nodeIndex++) {
+          var node = chain[nodeIndex];
+          var margin = chainIndex === 2 ? 3.6 : 2.6;
+          if ((wallAx - node.x) * sp.wallSide < margin) {
+            node.ox = node.x = wallAx - sp.wallSide * margin;
+          }
+        }
+      }
+    }
 
     // 10. Somersault arc samples during 360° flip
     if (sp.flipActive) {
@@ -2149,7 +1948,7 @@
       var u = i / (n - 1);
       // Slight organic bulge around 25% length then graceful taper to sharp tip
       var bulge = Math.sin(u * Math.PI) * 0.22;
-      var w = (baseW * (1 - u) + tipW * u) * (1 + bulge);
+      var w = (baseW * (1 - u) + tipW * u) * (1 + bulge - 0.22 * Math.pow(1 - u, 5));
       left.push({ x: p.x + nx * w, y: p.y + ny * w });
       right.push({ x: p.x - nx * w, y: p.y - ny * w });
     }
@@ -2164,6 +1963,9 @@
       ctx.quadraticCurveTo(right[i].x, right[i].y, (right[i].x + right[i - 1].x) * 0.5, (right[i].y + right[i - 1].y) * 0.5);
     }
     ctx.lineTo(right[0].x, right[0].y);
+    var root = nodes[0], first = nodes[1];
+    ctx.quadraticCurveTo(root.x + (root.x - first.x) * 0.75,
+      root.y + (root.y - first.y) * 0.75, left[0].x, left[0].y);
     ctx.closePath();
 
     ctx.fillStyle = fillStyle;
@@ -2181,7 +1983,7 @@
       ctx.lineWidth = Math.max(1.0, baseW * 0.42);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(nodes[0].x, nodes[0].y);
+      ctx.moveTo(nodes[1].x, nodes[1].y);
       for (i = 1; i < n - 1; i++) {
         ctx.quadraticCurveTo(nodes[i].x, nodes[i].y, (nodes[i].x + nodes[i + 1].x) * 0.5, (nodes[i].y + nodes[i + 1].y) * 0.5);
       }
@@ -2259,6 +2061,14 @@
   var localEarBack = [];
   var localEarFront = [];
   var localTail = [];
+
+  // Bend the render copy between fixed endpoints, leaving Verlet velocities intact.
+  function curveWallChain(points, bow, wave, phase) {
+    for (var i = 1; i < points.length - 1; i++) {
+      var u = i / (points.length - 1);
+      points[i].x += Math.sin(Math.PI * u) * (bow + wave * Math.sin(phase - u * 4.2));
+    }
+  }
 
   // Sharp volcanic obsidian claws with incandescent molten gold-orange tips
   function drawObsidianClaws(bctx, joint, paw, wPaw, fm, isFar) {
@@ -2521,6 +2331,48 @@
     bctx.fillStyle = 'rgba(255, 244, 186, 0.86)';
     bctx.fill();
     bctx.restore();
+  }
+
+  // Front view in head space. Keep the eyes level while the torso grips either wall.
+  function drawWallFace(ctx, sp, core, soft, fire, blink) {
+    var shade = ctx.createLinearGradient(0, -9, 0, 8);
+    shade.addColorStop(0, core);
+    shade.addColorStop(0.7, core);
+    shade.addColorStop(1, soft);
+    ctx.beginPath();
+    ctx.moveTo(-10, -3);
+    ctx.bezierCurveTo(-10, -11, 10, -11, 10, -3);
+    ctx.quadraticCurveTo(10, 1, 8.8, 2.1);
+    ctx.lineTo(10, 3.3);
+    ctx.quadraticCurveTo(5, 7.8, 0, 7.4);
+    ctx.quadraticCurveTo(-5, 7.8, -10, 3.3);
+    ctx.lineTo(-8.8, 2.1);
+    ctx.quadraticCurveTo(-10, 1, -10, -3);
+    ctx.fillStyle = shade;
+    ctx.fill();
+    if (fire) {
+      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = '#ff9539';
+      ctx.stroke();
+    }
+    for (var side = -1; side <= 1; side += 2) {
+      var x = side * 5.1;
+      var y = -0.5 + sp.lookY * 0.6;
+      ctx.fillStyle = fire ? '#ff8826' : '#09162f';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 2.55, (fire ? 2.7 : 3.35) * blink, -side * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      if (blink > 0.38) {
+        ctx.fillStyle = fire ? '#fff2a5' : '#dcffff';
+        ctx.beginPath();
+        ctx.ellipse(x - side * 0.55, y - blink, 0.8, blink, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = fire ? '#f1ac60' : '#396080';
+    ctx.beginPath();
+    ctx.ellipse(0, 2.6, 1.05, 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   Renderer.prototype._drawProceduralSpirit = function (ctx, player) {
@@ -2788,6 +2640,13 @@
     var uvl = Math.sqrt(uvx * uvx + uvy * uvy) || 1;
     uvx /= uvl;
     uvy /= uvl;
+    // Match both the underlying profile and the front-facing features to one skull.
+    var frontView = clamp((sp.wallBlend - 0.23) / 0.65, 0, 1);
+    var headScale = 1 - frontView * (0.18 + 0.06 * clamp(player.vy / window.Game.Config.WALL_SLIDE_MAX_SPEED, 0, 1));
+    fvx *= headScale;
+    fvy *= headScale;
+    uvx *= headScale;
+    uvy *= headScale;
 
     // Dorsal/ventral unit vector perpendicular to torso spine
     var backRef = this._spiritToWorld((sp.hipX + sp.chestX) * 0.5, (sp.hipY + sp.chestY) * 0.5 - 10);
@@ -2818,12 +2677,23 @@
     var earBackL = shiftChainToLocal(sp.earBack, localEarBack, bufCx, bufCy);
     var earFrontL = shiftChainToLocal(sp.earFront, localEarFront, bufCx, bufCy);
     var tailL = shiftChainToLocal(sp.tail, localTail, bufCx, bufCy);
+    if (frontView > 0) {
+      var away = -sp.wallSide * frontView;
+      curveWallChain(tailL, away * 2.8, away * 2.6, sp.gripAge * 4.4);
+      curveWallChain(earFrontL, away * 1.8, away * 0.65, sp.gripAge * 5);
+      curveWallChain(earBackL, -away * 1.2, away * 0.5, sp.gripAge * 5 - 0.6);
+    }
 
     // Pass A: Far Depth Layer (far ear, far curved horn in Fire Form, far limbs & obsidian claws)
     if (fm < 0.995) {
       bctx.save();
       bctx.globalAlpha = 1 - fm;
-      this._drawVerletChain(bctx, earBackL, 3.2, 0.72, farFill, null, null);
+      var backTip = earBackL[earBackL.length - 1];
+      var backGrad = bctx.createLinearGradient(earBackL[0].x, earBackL[0].y, backTip.x, backTip.y);
+      backGrad.addColorStop(0, coreFill);
+      backGrad.addColorStop(0.45, coreSoft);
+      backGrad.addColorStop(1, farFill);
+      this._drawVerletChain(bctx, earBackL, 3.2 - 0.45 * frontView, 0.72, backGrad, null, null);
       bctx.restore();
     }
     if (fm > 0.005) {
@@ -2859,11 +2729,47 @@
       drawObsidianClaws(bctx, frJoint, frPaw, 1.55, fm, true);
     }
 
+    // Let the body cover the joins while the tips remain free to bend.
+    // Flowing Tail: pure Wind spirit tail (fm < 1) vs Multi-Tongued Phoenix Fire Tail (fm > 0)
+    var spinning = player.attackActive && player.attackKind === 'spin';
+    if (!spinning) {
+      if (fm < 0.995) {
+        bctx.save();
+        bctx.globalAlpha = 1 - fm;
+        var tailGrad = bctx.createLinearGradient(tailL[0].x, tailL[0].y, tailL[tailL.length - 1].x, tailL[tailL.length - 1].y);
+        tailGrad.addColorStop(0, coreSoft);
+        tailGrad.addColorStop(0.65, '#a1dcff');
+        tailGrad.addColorStop(1, '#59f4ef');
+        this._drawVerletChain(bctx, tailL, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
+        bctx.restore();
+      }
+      if (fm > 0.005) {
+        drawFireTail(bctx, tailL, fm, time, this._lowEffects);
+      }
+    }
+
+    // Near Ear: Wind long cyan ear vs Fire flickering split-tongue flame ear
+    if (fm < 0.995) {
+      bctx.save();
+      bctx.globalAlpha = 1 - fm;
+      var earGrad = bctx.createLinearGradient(earFrontL[0].x, earFrontL[0].y, earFrontL[earFrontL.length - 1].x, earFrontL[earFrontL.length - 1].y);
+      earGrad.addColorStop(0, coreFill);
+      earGrad.addColorStop(0.7, '#d6f6ff');
+      earGrad.addColorStop(1, '#78d6ff');
+      this._drawVerletChain(bctx, earFrontL, 3.5 - 0.55 * frontView, 0.78, earGrad, null, 'rgba(116, 248, 244, 0.36)');
+      bctx.restore();
+    }
+    if (fm > 0.005) {
+      drawFireEar(bctx, earFrontL, 3.8, fm, time, false, this._lowEffects);
+    }
+
     // Pass B: Continuous Unified Spine-Waist-Chest-Neck-Head-Snout Envelope
     var chestExpand = 0.6 * fm;
-    var snoutExtend = 1.4 * fm;
+    var snoutExtend = 1.4 * fm - 3.5 * frontView;
     var hipBack = { x: hipW.x + bnx * 5.4, y: hipW.y + bny * 5.4 };
-    var hipTail = { x: hipW.x - fvx * 5.2, y: hipW.y - fvy * 5.2 };
+    var pelvisX = lerp(fvx, 0, frontView);
+    var pelvisY = lerp(fvy, -1, frontView);
+    var hipTail = { x: hipW.x - pelvisX * 5.2, y: hipW.y - pelvisY * 5.2 };
     var hipBelly = { x: hipW.x - bnx * 4.8, y: hipW.y - bny * 4.8 };
     var waistBack = { x: midSpineW.x + bnx * 4.8, y: midSpineW.y + bny * 4.8 };
     var waistBelly = { x: midSpineW.x - bnx * (4.1 - 0.35 * fm), y: midSpineW.y - bny * (4.1 - 0.35 * fm) };
@@ -2910,7 +2816,7 @@
     bctx.quadraticCurveTo(headW.x + fvx * (9.0 + snoutExtend * 0.7) - uvx * 4.5, headW.y + fvy * (9.0 + snoutExtend * 0.7) - uvy * 4.5, chin.x, chin.y);
     bctx.quadraticCurveTo(throat.x, throat.y, chestBelly.x, chestBelly.y);
     bctx.quadraticCurveTo(waistBelly.x, waistBelly.y, hipBelly.x, hipBelly.y);
-    bctx.quadraticCurveTo(hipW.x - fvx * 4.8 - bnx * 3.8, hipW.y - fvy * 4.8 - bny * 3.8, hipTail.x, hipTail.y);
+    bctx.quadraticCurveTo(hipW.x - pelvisX * 4.8 - bnx * 3.8, hipW.y - pelvisY * 4.8 - bny * 3.8, hipTail.x, hipTail.y);
     bctx.closePath();
     bctx.fillStyle = coreGrad;
     bctx.fill();
@@ -2997,24 +2903,6 @@
       bctx.restore();
     }
 
-    // Flowing Tail: pure Wind spirit tail (fm < 1) vs Multi-Tongued Phoenix Fire Tail (fm > 0)
-    var spinning = player.attackActive && player.attackKind === 'spin';
-    if (!spinning) {
-      if (fm < 0.995) {
-        bctx.save();
-        bctx.globalAlpha = 1 - fm;
-        var tailGrad = bctx.createLinearGradient(tailL[0].x, tailL[0].y, tailL[tailL.length - 1].x, tailL[tailL.length - 1].y);
-        tailGrad.addColorStop(0, coreFill);
-        tailGrad.addColorStop(0.65, '#a1dcff');
-        tailGrad.addColorStop(1, '#59f4ef');
-        this._drawVerletChain(bctx, tailL, 4.0, 0.85, tailGrad, null, 'rgba(130, 252, 248, 0.34)');
-        bctx.restore();
-      }
-      if (fm > 0.005) {
-        drawFireTail(bctx, tailL, fm, time, this._lowEffects);
-      }
-    }
-
     // Near Limbs + Magma Limb Filaments & Molten-Tipped Obsidian Claws
     this._drawSeamlessLimb(bctx, blRoot, blJoint, blPaw, 3.85, 2.55, 1.8, coreFill);
     this._drawSeamlessLimb(bctx, flRoot, flJoint, flPaw, 3.35, 2.2, 1.7, coreFill);
@@ -3063,21 +2951,6 @@
         bctx.fill();
       }
       bctx.restore();
-    }
-
-    // Near Ear: Wind long cyan ear vs Fire flickering split-tongue flame ear
-    if (fm < 0.995) {
-      bctx.save();
-      bctx.globalAlpha = 1 - fm;
-      var earGrad = bctx.createLinearGradient(earFrontL[0].x, earFrontL[0].y, earFrontL[earFrontL.length - 1].x, earFrontL[earFrontL.length - 1].y);
-      earGrad.addColorStop(0, coreFill);
-      earGrad.addColorStop(0.7, '#d6f6ff');
-      earGrad.addColorStop(1, '#78d6ff');
-      this._drawVerletChain(bctx, earFrontL, 3.6, 0.78, earGrad, null, 'rgba(116, 248, 244, 0.36)');
-      bctx.restore();
-    }
-    if (fm > 0.005) {
-      drawFireEar(bctx, earFrontL, 3.8, fm, time, false, this._lowEffects);
     }
 
     // Near Curved Obsidian Horn (sweeping back from forehead with incandescent golden-orange tip)
@@ -3130,15 +3003,21 @@
     bctx.save();
     bctx.translate(headW.x, headW.y);
     bctx.rotate(headAng);
-    bctx.scale(1, headMirrorY);
+    bctx.scale(headScale, headMirrorY * headScale);
 
     var eyeX = 3.0 + sp.lookX * 1.1;
     var eyeY = -1.8 + sp.lookY * 1.3;
     var blinkScale = sp.blinkClosed > 0 ? Math.max(0.12, 1 - Math.sin((sp.blinkClosed / 0.12) * Math.PI) * 0.92) : 1;
-
-    if (fm < 0.995) {
+    if (frontView > 0) {
       bctx.save();
-      bctx.globalAlpha = 1 - fm;
+      bctx.globalAlpha = frontView;
+      drawWallFace(bctx, sp, coreFill, coreSoft, isFireMode, blinkScale);
+      bctx.restore();
+    }
+
+    if (fm < 0.995 && frontView < 1) {
+      bctx.save();
+      bctx.globalAlpha = (1 - fm) * (1 - frontView);
       // Subtle dark-cyan nose dot at snout tip
       bctx.fillStyle = '#1d4163';
       bctx.beginPath();
@@ -3172,9 +3051,9 @@
       bctx.restore();
     }
 
-    if (fm > 0.005) {
+    if (fm > 0.005 && frontView < 1) {
       bctx.save();
-      bctx.globalAlpha = fm;
+      bctx.globalAlpha = fm * (1 - frontView);
 
       // Angular dark obsidian/ash facial mask sweeping across brow, bridge of snout & sharp cheek crest
       bctx.fillStyle = '#0c0508';
@@ -5597,34 +5476,6 @@
     }
   };
 
-  Renderer.prototype._drawCaveLayer = function (ctx, img, cam, speedX, speedY, opacity) {
-    if (!img.complete || !img.naturalWidth || !this.height) return false;
-    var h = Math.ceil(this.height * 1.24);
-    var w = Math.ceil(h * img.naturalWidth / img.naturalHeight);
-    var margin = (h - this.height) / 2;
-    var y = -margin * (1 + Math.tanh((cam.y - 400) * speedY / margin));
-    var start = (this.width - w) / 2 - (cam.x - this.width / 2) * speedX;
-    var first = Math.floor(-start / w);
-    ctx.save();
-    ctx.globalAlpha = opacity;
-    // Mirror adjacent tiles so both edges share the same source pixels.
-    for (var i = first; start + i * w < this.width; i++) {
-      var x = Math.round((start + i * w) * this.dpr) / this.dpr;
-      var end = Math.round((start + (i + 1) * w) * this.dpr) / this.dpr;
-      ctx.save();
-      if (i % 2) {
-        ctx.translate(end, y);
-        ctx.scale(-1, 1);
-      } else {
-        ctx.translate(x, y);
-      }
-      ctx.drawImage(img, 0, 0, end - x, h);
-      ctx.restore();
-    }
-    ctx.restore();
-    return true;
-  };
-
   Renderer.prototype.render = function (state) {
     var now = performance.now() / 1000;
     var dt = this._lastTime ? Math.min(0.05, Math.max(0.001, now - this._lastTime)) : 0.016;
@@ -5637,86 +5488,14 @@
     var cam = state.camera;
     var off = cam.getRenderOffset();
 
-    this._buildPlatformCache(state.level.platforms, state.level.hints, state.level.crystals);
+    this._buildPlatformCache(state.level.platforms, state.level.hints, state.level.crystals, state.level.thorns);
     this._updateVisualState(state, dt, off);
 
-    // 1. 4-Biome smoothly crossfading atmospheric sky/cavern palette + Fire Theme shift
-    var bw = this._biomeWeights;
-    var fb = this._themeFireBlend || 0;
-    function mix4WithFire(c0, c1, c2, c3, fCol, fWeight) {
-      var r = c0[0] * bw[0] + c1[0] * bw[1] + c2[0] * bw[2] + c3[0] * bw[3];
-      var g = c0[1] * bw[0] + c1[1] * bw[1] + c2[1] * bw[2] + c3[1] * bw[3];
-      var b = c0[2] * bw[0] + c1[2] * bw[1] + c2[2] * bw[2] + c3[2] * bw[3];
-      return 'rgb(' +
-        Math.round(lerp(r, fCol[0], fWeight)) + ',' +
-        Math.round(lerp(g, fCol[1], fWeight)) + ',' +
-        Math.round(lerp(b, fCol[2], fWeight)) + ')';
-    }
+    var rhythmOn = !!(state.level.score && state.rhythm && state.mode === 'playing');
+    this._rhythmPulse = rhythmOn ? (state.rhythm.pulse || 0) : 0;
+    this._rhythmGroove = rhythmOn && state.rhythm.getGrooveLevel ? state.rhythm.getGrooveLevel() : 0;
 
-    var topCol = mix4WithFire([4, 9, 20], [10, 8, 28], [20, 9, 10], [16, 18, 26], [26, 9, 8], fb * 0.85);
-    var midCol = mix4WithFire([7, 22, 36], [18, 17, 48], [34, 14, 14], [30, 32, 34], [46, 15, 11], fb * 0.85);
-    var botCol = mix4WithFire([12, 38, 50], [28, 34, 78], [52, 22, 16], [56, 48, 32], [78, 26, 13], fb * 0.88);
-
-    var bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-    bgGrad.addColorStop(0, topCol);
-    bgGrad.addColorStop(0.55, midCol);
-    bgGrad.addColorStop(1, botCol);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    // Horizon glow tint smoothly matched to current biome & Fire Theme
-    var horGlow = ctx.createRadialGradient(
-      this.width * 0.52,
-      this.height * 0.62,
-      40,
-      this.width * 0.52,
-      this.height * 0.62,
-      Math.max(this.width, this.height) * 0.72
-    );
-    var baseGr = 34 * bw[0] + 108 * bw[1] + 225 * bw[2] + 245 * bw[3];
-    var baseGg = 158 * bw[0] + 120 * bw[1] + 95 * bw[2] + 205 * bw[3];
-    var baseGb = 176 * bw[0] + 235 * bw[1] + 45 * bw[2] + 108 * bw[3];
-    var gr = Math.round(lerp(baseGr, 255, fb * 0.90));
-    var gg = Math.round(lerp(baseGg, 112, fb * 0.90));
-    var gb = Math.round(lerp(baseGb, 32, fb * 0.90));
-    horGlow.addColorStop(0, 'rgba(' + gr + ',' + gg + ',' + gb + ',' + (0.16 + fb * 0.08).toFixed(3) + ')');
-    horGlow.addColorStop(0.5, 'rgba(' + gr + ',' + gg + ',' + gb + ',' + (0.05 + fb * 0.04).toFixed(3) + ')');
-    horGlow.addColorStop(1, 'rgba(4, 9, 20, 0)');
-    ctx.fillStyle = horGlow;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    // 2. Parallax Layer 1: Distant ruined gothic arches & pillars
-    if (!this._drawCaveLayer(ctx, this._farCave, cam, 0.15, 0.10, 0.86 - fb * 0.14)) {
-      this._drawFarArches(ctx, cam, state.time);
-    }
-    if (fb > 0.01) {
-      // Warm smoky-ember atmospheric glaze over cool blue far cavern PNG
-      ctx.fillStyle = 'rgba(72, 22, 10, ' + (fb * 0.28).toFixed(3) + ')';
-      ctx.fillRect(0, 0, this.width, this.height);
-    }
-
-    // 3. Diagonal breathing volumetric god rays (biome & fire-theme colored)
-    this._drawGodRays(ctx, cam, [gr, gg, gb]);
-
-    // Mist and light stay behind the root silhouettes.
-    if (!state.lowEffects) this._drawWeather(ctx, state);
-    var mist1R = Math.round(lerp(40, 205, fb)), mist1G = Math.round(lerp(140, 78, fb)), mist1B = Math.round(lerp(160, 24, fb));
-    this._drawMistBand(ctx, cam, 0.18, this.height * 0.68, 180,
-      'rgba(' + mist1R + ',' + mist1G + ',' + mist1B + ',' + (0.08 + fb * 0.04).toFixed(3) + ')', 1.0);
-
-    var midReady = this._drawCaveLayer(ctx, this._midCave, cam, 0.38, 0.35, 0.82 - fb * 0.10);
-    if (!midReady) {
-      this._drawMidRocks(ctx, cam);
-      this._drawVines(ctx, cam);
-    } else if (fb > 0.01) {
-      var midWarm = ctx.createLinearGradient(0, this.height * 0.25, 0, this.height);
-      midWarm.addColorStop(0, 'rgba(42, 12, 8, 0)');
-      midWarm.addColorStop(1, 'rgba(135, 42, 14, ' + (fb * 0.22).toFixed(3) + ')');
-      ctx.fillStyle = midWarm;
-      ctx.fillRect(0, 0, this.width, this.height);
-    }
-    if (!state.lowEffects) this._drawCanopy(ctx, off, fb);
-    this._drawSpores(ctx, cam);
+    this._depth.background(this, state, off);
 
     // 7. World space (with gentle camera zoom, pixel-rounded offset & horizontal frustum bounds)
     this._viewMinX = -off.x / off.zoom - 260;
@@ -5728,6 +5507,8 @@
       ctx.scale(off.zoom, off.zoom);
     }
 
+    this._stone.drawRoots(ctx, state.level.platforms, off, this.width, this.height);
+    this._acid.draw(this, state, off);
     this._drawUnderstory(ctx, state.level.platforms, off);
     this._drawBirds(ctx, off, state.lowEffects);
     if (state.mode !== 'title') {
@@ -5743,11 +5524,13 @@
     this._drawElementCores(ctx, state.level.elementCores, state.player, this._realTime, state.lowEffects);
     this._drawBounceSpores(ctx, state.level.spores, this._realTime);
     this._drawGrass(ctx, off);
+    if (state.level.score && state.rhythm && state.mode === 'playing') state.rhythm.draw(this, state);
     this._drawEnemies(ctx, state.level);
     this._drawThorns(ctx, state.level.thorns, this._realTime, state.lowEffects);
     this._drawDrips(ctx);
     this._drawOrbs(ctx, state.level.orbs, state.player, this._realTime, cfg);
     this._drawAmbientDust(ctx);
+    state.particles.drawClouds(ctx, state.lowEffects);
     this._drawParticles(ctx, state.particles);
     if (state.ghost && state.mode === 'playing') {
       var ghost = state.ghost;
@@ -5778,19 +5561,32 @@
 
     ctx.restore();
 
-    // 9. Low-depth mist veil (cool teal mist in Wind, warm smoldering ember mist in Fire)
-    var mist2R = Math.round(lerp(32, 185, fb)), mist2G = Math.round(lerp(118, 64, fb)), mist2B = Math.round(lerp(138, 20, fb));
-    this._drawMistBand(ctx, cam, 0.36, this.height * 0.88, 150,
-      'rgba(' + mist2R + ',' + mist2G + ',' + mist2B + ',' + (0.09 + fb * 0.045).toFixed(3) + ')', -0.7);
-
-    // 9b. Hollow Knight / Ori signature Foreground Parallax Framing Silhouettes (1.22x speed)
-    if (!midReady) this._drawForegroundParallax(ctx, cam);
+    this._depth.foreground(this, state);
 
     // 10. High-speed motion lines during Dash or Bash launch
     this._drawSpeedLines(ctx, state.player);
 
     // 11. Subtle dark vignette (deepens & cools smoothly during Bash bullet-time)
     this._drawVignette(ctx);
+
+    // 11b. Subtle Groove edge energy glow when Rhythm Groove >= 2 (zero shadowBlur)
+    if (this._rhythmGroove >= 2 && this._rhythmPulse > 0.02 && !state.lowEffects) {
+      var edgeA = this._rhythmPulse * (0.08 + (this._rhythmGroove - 1) * 0.04);
+      var edgeCol = this._rhythmGroove >= 4 ? 'rgba(255, 226, 122, ' : 'rgba(128, 245, 240, ';
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      var leftG = ctx.createLinearGradient(0, 0, 56, 0);
+      leftG.addColorStop(0, edgeCol + edgeA.toFixed(3) + ')');
+      leftG.addColorStop(1, edgeCol + '0)');
+      ctx.fillStyle = leftG;
+      ctx.fillRect(0, 0, 56, this.height);
+      var rightG = ctx.createLinearGradient(this.width, 0, this.width - 56, 0);
+      rightG.addColorStop(0, edgeCol + edgeA.toFixed(3) + ')');
+      rightG.addColorStop(1, edgeCol + '0)');
+      ctx.fillStyle = rightG;
+      ctx.fillRect(this.width - 56, 0, 56, this.height);
+      ctx.restore();
+    }
 
     // 12. Bash aiming ray drawn crisp above the darkened bullet-time vignette
     if (state.player.bashing && state.player.bashOrb) {
@@ -5804,7 +5600,8 @@
     }
 
     // 13. Minimal crisp HUD + Hollow Knight-style biome banner
-    this._drawHud(ctx, state, colors);
+    window.Game.SpiritHud.draw(this, ctx, state, formatTime);
+    if (state.mode === 'playing') this._depth.diagram(this, cam);
     if (state.mode === 'playing') this._drawBiomeBanner(ctx);
 
     // 14. Respawn fade overlay
@@ -5814,395 +5611,19 @@
       ctx.fillStyle = '#060404';
       ctx.fillRect(0, 0, this.width, this.height);
       ctx.font = '18px Georgia, serif';
-      ctx.fillStyle = '#b97867';
+      ctx.fillStyle = state.acidHit ? '#cce986' : '#b97867';
       ctx.textAlign = 'center';
-      ctx.fillText('D Ü Ş Ü Ş', this.width / 2, this.height / 2);
+      ctx.fillText(state.acidHit ? 'A S İ T' : 'Y E N İ D E N', this.width / 2, this.height / 2);
       ctx.restore();
     }
   };
 
-  Renderer.prototype._drawFarArches = function (ctx, cam) {
-    var parallax = 0.1;
-    var span = this._farArches.length * 320;
-    var offsetX = Math.round(cam.x * parallax);
-    var offsetY = Math.round(-cam.y * 0.04);
-
-    ctx.fillStyle = '#071321';
-    for (var i = 0; i < this._farArches.length; i++) {
-      var a = this._farArches[i];
-      var sx = (((a.x - offsetX) % span) + span) % span - 300;
-      if (sx > this.width + 260) continue;
-
-      var topY = this.height - a.h + offsetY;
-      var pw = a.pillarW;
-
-      // Left weathered broken pillar (beveled/crumbled stone top, not a flat rectangle)
-      ctx.beginPath();
-      ctx.moveTo(sx, this.height + 160);
-      ctx.lineTo(sx, topY + 14);
-      ctx.lineTo(sx + pw * 0.35, topY - 4);
-      ctx.lineTo(sx + pw * 0.72, topY + 8);
-      ctx.lineTo(sx + pw, topY + 20);
-      ctx.lineTo(sx + pw, this.height + 160);
-      ctx.closePath();
-      ctx.fill();
-
-      if (!a.broken) {
-        // Right weathered pillar
-        var rx = sx + a.w - pw;
-        ctx.beginPath();
-        ctx.moveTo(rx, this.height + 160);
-        ctx.lineTo(rx, topY + 34);
-        ctx.lineTo(rx + pw * 0.45, topY + 16);
-        ctx.lineTo(rx + pw, topY + 28);
-        ctx.lineTo(rx + pw, this.height + 160);
-        ctx.closePath();
-        ctx.fill();
-
-        // Gothic weathered arch span
-        ctx.beginPath();
-        ctx.moveTo(sx + 2, topY + 55);
-        ctx.quadraticCurveTo(sx + a.w * 0.5, topY - 42, sx + a.w - 2, topY + 70);
-        ctx.lineTo(sx + a.w - 2, topY + 94);
-        ctx.quadraticCurveTo(sx + a.w * 0.5, topY - 6, sx + 2, topY + 84);
-        ctx.closePath();
-        ctx.fill();
-
-        // Delicate hanging vine from arch center
-        var vx = sx + a.w * 0.5;
-        var sw = Math.sin(this._realTime * 0.9 + i) * 7;
-        ctx.strokeStyle = 'rgba(11, 28, 40, 0.78)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(vx, topY + 28);
-        ctx.quadraticCurveTo(vx + sw * 0.5, topY + 78, vx + sw, topY + 128);
-        ctx.stroke();
-      }
-
-      if (a.hasGlow) {
-        var gx = sx + a.w * 0.5;
-        var gy = topY + 70;
-        var rad = ctx.createRadialGradient(gx, gy, 4, gx, gy, 72);
-        rad.addColorStop(0, 'rgba(72, 210, 220, 0.08)');
-        rad.addColorStop(1, 'rgba(72, 210, 220, 0)');
-        ctx.fillStyle = rad;
-        ctx.beginPath();
-        ctx.arc(gx, gy, 72, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#071321';
-      }
-    }
-  };
-
-  Renderer.prototype._drawGodRays = function (ctx, cam, tintRgb) {
-    var parallax = 0.14;
-    var span = this._godRays.length * 380;
-    var offsetX = cam.x * parallax;
-    var cr = tintRgb ? tintRgb[0] : 92;
-    var cg = tintRgb ? tintRgb[1] : 235;
-    var cb = tintRgb ? tintRgb[2] : 240;
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-
-    for (var i = 0; i < this._godRays.length; i++) {
-      var r = this._godRays[i];
-      var sx = (((r.x - offsetX) % span) + span) % span - 280;
-      if (sx > this.width + 320) continue;
-
-      var breath = 0.65 + 0.35 * Math.sin(this._realTime * r.speed + r.phase);
-      var a = r.alpha * breath * (1 + this._biomeWeights[3] * 0.65);
-
-      var grad = ctx.createLinearGradient(sx, 0, sx - r.skew, this.height);
-      grad.addColorStop(0, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (a * 1.15).toFixed(4) + ')');
-      grad.addColorStop(0.55, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (a * 0.4).toFixed(4) + ')');
-      grad.addColorStop(1, 'rgba(18, 40, 60, 0)');
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(sx, -20);
-      ctx.lineTo(sx + r.w, -20);
-      ctx.lineTo(sx + r.w - r.skew, this.height + 20);
-      ctx.lineTo(sx - r.skew, this.height + 20);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.restore();
-  };
-
-  Renderer.prototype._drawMidRocks = function (ctx, cam) {
-    var parallax = 0.24;
-    var span = this._midRocks.length * 240;
-    var offsetX = Math.round(cam.x * parallax);
-    var offsetY = Math.round(-cam.y * 0.08);
-
-    ctx.fillStyle = '#081724';
-    for (var i = 0; i < this._midRocks.length; i++) {
-      var m = this._midRocks[i];
-      var sx = (((m.x - offsetX) % span) + span) % span - 260;
-      if (sx > this.width + 260) continue;
-
-      if (m.isCeiling) {
-        // Hanging stalactite mass
-        ctx.beginPath();
-        ctx.moveTo(sx, -20);
-        ctx.lineTo(sx + m.w, -20);
-        ctx.lineTo(sx + m.w * (m.peakOffset + 0.14), m.h * 0.42 + offsetY * 0.4);
-        ctx.lineTo(sx + m.w * m.peakOffset, m.h * 0.72 + offsetY * 0.4);
-        ctx.lineTo(sx + m.w * (m.peakOffset - 0.18), m.h * 0.35 + offsetY * 0.4);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        // Rising rock spire
-        var baseY = this.height + 60;
-        var topY = this.height - m.h + offsetY;
-        ctx.beginPath();
-        ctx.moveTo(sx, baseY);
-        ctx.lineTo(sx + m.w * (m.peakOffset - 0.2), topY + 60);
-        ctx.lineTo(sx + m.w * m.peakOffset, topY);
-        ctx.lineTo(sx + m.w * (m.peakOffset + 0.22), topY + 45);
-        ctx.lineTo(sx + m.w, baseY);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-  };
-
-  Renderer.prototype._drawVines = function (ctx, cam) {
-    var parallax = 0.42;
-    var span = this._vines.length * 165;
-    var offsetX = cam.x * parallax;
-
-    ctx.lineCap = 'round';
-    for (var i = 0; i < this._vines.length; i++) {
-      var v = this._vines[i];
-      var sx = (((v.x - offsetX) % span) + span) % span - 120;
-      if (sx > this.width + 120) continue;
-
-      var sway = Math.sin(this._realTime * v.swaySpeed + v.phase) * v.swayAmp;
-      var ctrlX = sx + sway * 0.45;
-      var ctrlY = v.len * 0.55;
-      var tipX = sx + sway;
-      var tipY = v.len;
-
-      ctx.strokeStyle = 'rgba(12, 34, 46, 0.85)';
-      ctx.lineWidth = v.thickness;
-      ctx.beginPath();
-      ctx.moveTo(sx, -10);
-      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
-      ctx.stroke();
-
-      // Tiny glowing bud/spore at vine tip
-      if (v.glowTip) {
-        var glow = ctx.createRadialGradient(tipX, tipY, 0.5, tipX, tipY, 10);
-        glow.addColorStop(0, 'rgba(115, 255, 245, 0.72)');
-        glow.addColorStop(1, 'rgba(45, 210, 220, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(tipX, tipY, 10, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  };
-
-  Renderer.prototype._drawMistBand = function (ctx, cam, parallax, baseY, height, color, driftSpeed) {
-    var fb = this._themeFireBlend || 0;
-    var edgeR = Math.round(lerp(20, 140, fb)), edgeG = Math.round(lerp(90, 46, fb)), edgeB = Math.round(lerp(110, 16, fb));
-    var grad = ctx.createLinearGradient(0, baseY - height * 0.5, 0, baseY + height * 0.5);
-    grad.addColorStop(0, 'rgba(' + edgeR + ',' + edgeG + ',' + edgeB + ', 0)');
-    grad.addColorStop(0.5, color);
-    grad.addColorStop(1, 'rgba(' + edgeR + ',' + edgeG + ',' + edgeB + ', 0)');
-    ctx.fillStyle = grad;
-
-    var waveOffset = (-cam.x * parallax + this._realTime * 18 * driftSpeed) % 420;
-    ctx.beginPath();
-    ctx.moveTo(-420, this.height + 20);
-    for (var x = -420 + waveOffset; x <= this.width + 420; x += 210) {
-      var wy = baseY + Math.sin(x * 0.008 + this._realTime * 0.5) * 18;
-      ctx.quadraticCurveTo(x + 105, wy - 28, x + 210, wy);
-    }
-    ctx.lineTo(this.width + 420, this.height + 20);
-    ctx.closePath();
-    ctx.fill();
-  };
-
-  function traceLedge(ctx, p, e, margin) {
-    var j;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    if (margin) {
-      ctx.lineTo(p.x, p.y - margin);
-      ctx.lineTo(p.x + p.w, p.y - margin);
-    }
-    ctx.lineTo(p.x + p.w, p.y);
-    for (j = 0; j < e.rightEdge.length; j++) {
-      ctx.lineTo(e.rightEdge[j].x, e.rightEdge[j].y);
-    }
-    ctx.lineTo(p.x + p.w, p.y + p.h);
-    for (j = e.bottomJags.length - 1; j >= 0; j--) {
-      ctx.lineTo(e.bottomJags[j].x, p.y + p.h + e.bottomJags[j].dy);
-    }
-    for (j = e.leftEdge.length - 1; j >= 0; j--) {
-      ctx.lineTo(e.leftEdge[j].x, e.leftEdge[j].y);
-    }
-    ctx.closePath();
-  }
-
-  // Bake the relief once per visible ledge and palette, independently of camera zoom.
-  function paintLedge(p, fire) {
-    var tile = document.createElement('canvas');
-    var w = p.w, h = p.h;
-    tile.width = w;
-    tile.height = h + 42;
-    var c = tile.getContext('2d');
-    c.translate(0, 42);
-    var rand = mulberry32(3917 + p.x * 23 + p.y * 73);
-    var ink = '#060c19', stone = fire ? '#534049' : '#2a4559';
-    var moss = fire ? '#793622' : '#145151', leaf = fire ? '#cf6631' : '#37998b';
-    var light = fire ? '#ffe8a1' : '#bcffec';
-    function wash(x, y, r) {
-      var glow = c.createRadialGradient(x, y, 0, x, y, r);
-      glow.addColorStop(0, fire ? '#ff903784' : '#51fadb80');
-      glow.addColorStop(1, fire ? '#ff632000' : '#27babd00');
-      c.fillStyle = glow;
-      c.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    function blade(x, y, dx, dy, size, color) {
-      c.fillStyle = color;
-      c.beginPath();
-      c.moveTo(x, y);
-      c.quadraticCurveTo(x + dx * 0.78 + size, y + dy * 0.25, x + dx, y + dy);
-      c.quadraticCurveTo(x + dx * 0.42 - size, y + dy * 0.88, x, y);
-      c.fill();
-    }
-    var x, y, i, j;
-    c.save();
-    c.beginPath();
-    c.rect(0, 0, w, h);
-    c.clip();
-    // Recessed lancets and their stone mullions.
-    if (h > 106) {
-      for (x = 70 + rand() * 66; x < w - 60; x += 186 + rand() * 152) {
-        c.save();
-        c.translate(x, 28 + rand() * 25);
-        var scale = 0.76 + rand() * 0.48;
-        c.scale(scale, scale);
-        c.beginPath();
-        c.moveTo(-43, h);
-        c.lineTo(-43, 74);
-        c.bezierCurveTo(-43, 37, -18, 31, 0, 0);
-        c.bezierCurveTo(18, 31, 43, 37, 43, 74);
-        c.lineTo(43, h);
-        c.fillStyle = '#040b18ed';
-        c.fill();
-        c.strokeStyle = ink;
-        c.lineWidth = 18;
-        c.stroke();
-        c.strokeStyle = stone;
-        c.lineWidth = 11;
-        c.stroke();
-        c.strokeStyle = '#101a2c';
-        c.lineWidth = 7;
-        c.stroke();
-        c.beginPath();
-        c.arc(0, 47, 12, 0, Math.PI * 2);
-        for (i = -1; i <= 1; i += 2) {
-          c.moveTo(0, h);
-          c.lineTo(0, 89);
-          c.quadraticCurveTo(0, 70, i * 20, 56);
-          c.quadraticCurveTo(i * 38, 69, i * 38, 89);
-        }
-        c.lineWidth = 3;
-        c.strokeStyle = stone;
-        c.stroke();
-        wash(0, 47, 31);
-        blade(0, 54, 0, -14, 4, light);
-        c.restore();
-      }
-    }
-    // Sweeping buttress roots with thin reflected edges.
-    for (x = -38; x < w; x += 82 + rand() * 143) {
-      c.save();
-      c.translate(x, 2);
-      c.scale(rand() > 0.5 ? 1 : -1, 0.68 + rand() * 0.65);
-      for (i = 0; i < 3; i++) {
-        c.translate(12, -3);
-        c.rotate(rand() * 0.65 - 0.28);
-        c.beginPath();
-        c.moveTo(-23, 0);
-        c.bezierCurveTo(48, 31, -11, 72, 114, 137);
-        c.bezierCurveTo(14, 68, 61, 29, 16, 0);
-        c.fillStyle = ink;
-        c.fill();
-        c.beginPath();
-        c.moveTo(8, 2);
-        c.bezierCurveTo(42, 36, 18, 65, 78, 109);
-        c.bezierCurveTo(26, 64, 46, 29, 19, 2);
-        c.fillStyle = stone;
-        c.fill();
-      }
-      c.restore();
-    }
-    var shade = c.createLinearGradient(0, 0, 0, Math.min(360, h));
-    shade.addColorStop(0, '#030918c9');
-    shade.addColorStop(0.23, '#070c1a22');
-    shade.addColorStop(1, '#030614ed');
-    c.fillStyle = shade;
-    c.fillRect(0, 0, w, h);
-    c.restore();
-    // Moss in clustered patches, trailing vines and luminous bell flowers.
-    for (x = 0; x < w; x += 3 + rand() * 6) {
-      var patch = 0.5 + 0.5 * Math.sin(x * 0.056 + p.x);
-      var depth = 5 + patch * (6 + rand() * 13);
-      blade(x, 1, rand() * 16 - 8, depth, 7, rand() < 0.5 ? moss : '#091d29');
-      blade(x, 2, rand() * 12 - 6, depth * 0.63, 5, rand() < 0.5 ? leaf : moss);
-      blade(x, 1, rand() * 15 - 7, -2 - rand() * 11 * patch, 3, moss);
-    }
-    for (x = 17; x < w - 8; x += 36 + rand() * 84) {
-      var len = Math.min(h - 8, 24 + rand() * 83);
-      var bend = rand() * 25 - 12;
-      c.beginPath();
-      c.moveTo(x, 2);
-      c.quadraticCurveTo(x + bend, len * 0.5, x, len);
-      c.strokeStyle = moss;
-      c.lineWidth = 1.7;
-      c.stroke();
-      for (j = 0, y = 7; y < len - 5; j++, y += 5 + rand() * 5) {
-        var t = y / len;
-        blade(x + 2 * bend * t * (1 - t), y, (j % 2 ? 1 : -1) * (11 - t * 7),
-          12 - t * 6, 4 - t * 2, rand() < 0.32 ? leaf : moss);
-      }
-      if (len > 32 && rand() < 0.65) {
-        wash(x, len, 22);
-        blade(x, len - 4, 0, 10, 5, light);
-      }
-      if (rand() < 0.48) {
-        wash(x, -7, 27);
-        for (i = -3; i <= 3; i++) {
-          var height = 10 + rand() * 22;
-          blade(x, 1, i * 6, -height, 4, i % 2 ? leaf : moss);
-          blade(x + i * 5, -height * 0.8, i, -height * 0.2, 1.6, light);
-        }
-      }
-    }
-    return tile;
-  }
-
   Renderer.prototype._drawPlatforms = function (ctx, platforms, off) {
-    var entries = this._platformCache.entries;
-    var i, j, e, p;
-
-    for (i = 0; i < entries.length; i++) {
-      e = entries[i];
-      p = platforms[i] || e.p;
+    for (var i = 0; i < platforms.length; i++) {
+      var p = platforms[i];
       if ((p.x + p.w + 96) * off.zoom + off.x < 0 || (p.x - 96) * off.zoom + off.x > this.width ||
-          (p.y + p.h + 160) * off.zoom + off.y < 0 || (p.y - 96) * off.zoom + off.y > this.height) {
-        // Evict distant offscreen ledge caches so 170+ platforms stay memory-light
-        if ((e.grove || e.ember) && Math.abs(p.x + p.w * 0.5 - (this._camWorldX || 0)) > 4200) {
-          e.grove = null;
-          e.ember = null;
-        }
+          (!this._stone.grounded(p) && (p.y + p.h + 160) * off.zoom + off.y < 0) ||
+          (p.y - 96) * off.zoom + off.y > this.height) {
         continue;
       }
 
@@ -6224,165 +5645,14 @@
         ctx.translate(p.shakeX, p.shakeY);
       }
 
-      // 0. Delicate swaying roots hanging from floating rock undersides
-      ctx.strokeStyle = 'rgba(11, 24, 34, 0.88)';
-      ctx.lineWidth = 1.4;
-      for (j = 0; j < e.hangingRoots.length; j++) {
-        var hr = e.hangingRoots[j];
-        var sw = Math.sin(this._realTime * 1.4 + hr.phase) * hr.sway;
-        ctx.beginPath();
-        ctx.moveTo(hr.x, hr.y);
-        ctx.quadraticCurveTo(hr.x + sw * 0.5, hr.y + hr.len * 0.55, hr.x + sw, hr.y + hr.len);
-        ctx.stroke();
+      this._stone.draw(ctx, p, platforms);
+      if (this._rhythmPulse > 0.02 && p.runway && this._rhythmGroove >= 1 && !this._lowEffects) {
+        var rimA = this._rhythmPulse * (0.14 + this._rhythmGroove * 0.09);
+        ctx.fillStyle = this._rhythmGroove >= 4
+          ? 'rgba(255, 226, 122, ' + rimA.toFixed(3) + ')'
+          : 'rgba(140, 248, 255, ' + rimA.toFixed(3) + ')';
+        ctx.fillRect(p.x + 2, p.y - 1, Math.max(0, p.w - 4), 2.5);
       }
-
-      // 1. Hand-crafted organic cavern rock polygon (top-to-bottom natural stone gradient, zero neon box!)
-      var rockGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + Math.min(p.h, 240));
-      rockGrad.addColorStop(0, '#182636');
-      rockGrad.addColorStop(0.28, '#0f1926');
-      rockGrad.addColorStop(1, '#060b13');
-      ctx.fillStyle = rockGrad;
-
-      traceLedge(ctx, p, e, 0);
-      ctx.fill();
-
-      // The current path and pattern share the world transform, including zoom.
-      if (this._stonePattern) {
-        ctx.save();
-        ctx.strokeStyle = '#040914';
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.fillStyle = this._stonePattern;
-        ctx.globalAlpha = 0.68;
-        ctx.fill();
-        ctx.restore();
-      } else if (p.w > 18 && p.h > 18) {
-        ctx.fillStyle = 'rgba(26, 42, 58, 0.34)';
-        for (j = 0; j < e.innerFacets.length; j++) {
-          var f = e.innerFacets[j];
-          ctx.beginPath();
-          ctx.moveTo(f.x1, f.y1);
-          ctx.lineTo(f.x2, f.y2);
-          ctx.lineTo(f.x3, f.y3);
-          ctx.lineTo(f.x4, f.y4);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        ctx.strokeStyle = 'rgba(4, 8, 15, 0.65)';
-        ctx.lineWidth = 1.25;
-        for (j = 0; j < e.strataLines.length; j++) {
-          var st = e.strataLines[j];
-          ctx.beginPath();
-          ctx.moveTo(st.x1, st.y1);
-          ctx.lineTo(st.x2, st.y2);
-          ctx.stroke();
-        }
-      }
-
-      // 3. Subtle rock fissure cracks from top lip
-      ctx.strokeStyle = 'rgba(5, 9, 17, 0.78)';
-      ctx.lineWidth = 1.3;
-      for (j = 0; j < e.topCracks.length; j++) {
-        var cr = e.topCracks[j];
-        ctx.beginPath();
-        ctx.moveTo(cr.x, p.y + 3);
-        ctx.lineTo(cr.x + cr.dx, p.y + cr.len);
-        ctx.stroke();
-      }
-
-      var fbPlat = this._themeFireBlend || 0;
-
-      // 5. Subtle climbable side stone highlight (only on tall chimney walls, no neon laser!)
-      if (e.isTallWall) {
-        var twR = Math.round(lerp(110, 255, fbPlat)), twG = Math.round(lerp(210, 148, fbPlat)), twB = Math.round(lerp(210, 58, fbPlat));
-        ctx.strokeStyle = 'rgba(' + twR + ',' + twG + ',' + twB + ', 0.36)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(p.x + 1, p.y + 4);
-        ctx.lineTo(p.x + 1, p.y + p.h - 4);
-        ctx.moveTo(p.x + p.w - 1, p.y + 4);
-        ctx.lineTo(p.x + p.w - 1, p.y + p.h - 4);
-        ctx.stroke();
-      }
-
-      // 6. Organic undulating moss/ember-turf cap on walkable top surface
-      ctx.fillStyle = fbPlat <= 0.01 ? '#124144' : fbPlat >= 0.99 ? '#361c14' : lerpRgb([18, 65, 68], [54, 28, 20], fbPlat);
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x + p.w, p.y);
-      for (j = e.mossCap.length - 1; j >= 0; j--) {
-        ctx.lineTo(e.mossCap[j].x, p.y + e.mossCap[j].drop);
-      }
-      ctx.closePath();
-      ctx.fill();
-
-      // Lighter overlapping moss / ember-ash tufts
-      var tuftHi = fbPlat <= 0.01 ? '#237572' : fbPlat >= 0.99 ? '#6b351c' : lerpRgb([35, 117, 114], [107, 53, 28], fbPlat);
-      var tuftLo = fbPlat <= 0.01 ? '#185457' : fbPlat >= 0.99 ? '#4a2416' : lerpRgb([24, 84, 87], [74, 36, 22], fbPlat);
-      for (j = 0; j < e.mossTufts.length; j++) {
-        var mt = e.mossTufts[j];
-        ctx.fillStyle = mt.highlight ? tuftHi : tuftLo;
-        ctx.beginPath();
-        ctx.moveTo(mt.x, p.y + 0.5);
-        ctx.quadraticCurveTo(mt.x + mt.w * 0.5, p.y + mt.drop + 4, mt.x + mt.w, p.y + 0.5);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      if (!p.crumble) {
-        ctx.save();
-        traceLedge(ctx, p, e, 42);
-        ctx.clip();
-        if (fbPlat < 1) {
-          if (!e.grove) e.grove = paintLedge(p, false);
-          ctx.globalAlpha = 1 - fbPlat;
-          ctx.drawImage(e.grove, p.x, p.y - 42);
-        }
-        if (fbPlat > 0) {
-          if (!e.ember) e.ember = paintLedge(p, true);
-          ctx.globalAlpha = fbPlat;
-          ctx.drawImage(e.ember, p.x, p.y - 42);
-        }
-        ctx.restore();
-      }
-
-      // Delicate natural rim highlight on walkable top edge (cool cyan in Wind -> warm molten gold-amber in Fire)
-      ctx.beginPath();
-      ctx.moveTo(p.x + 2, p.y + 0.8);
-      ctx.lineTo(p.x + p.w - 2, p.y + 0.8);
-      if (p.crumble) {
-        ctx.strokeStyle = p.crumbleState === 'shaking'
-          ? 'rgba(255, 200, 140, 0.85)'
-          : (fbPlat > 0.5 ? 'rgba(255, 185, 120, 0.65)' : 'rgba(170, 210, 255, 0.6)');
-        ctx.lineWidth = 1.8;
-      } else {
-        var rimGlowR = Math.round(lerp(54, 255, fbPlat)), rimGlowG = Math.round(lerp(201, 122, fbPlat)), rimGlowB = Math.round(lerp(212, 28, fbPlat));
-        ctx.strokeStyle = 'rgba(' + rimGlowR + ',' + rimGlowG + ',' + rimGlowB + ',' + (0.20 + fbPlat * 0.06).toFixed(3) + ')';
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        ctx.strokeStyle = fbPlat <= 0.01 ? '#46E2E8' : fbPlat >= 0.99 ? '#FFA23A' : lerpRgb([70, 226, 232], [255, 162, 58], fbPlat);
-        ctx.lineWidth = 1.45;
-      }
-      ctx.stroke();
-
-      // Crumble fracture warning glow
-      if (p.crumble) {
-        ctx.strokeStyle =
-          p.crumbleState === 'shaking'
-            ? 'rgba(255, 195, 130, 0.72)'
-            : 'rgba(140, 190, 240, 0.28)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(p.x + p.w * 0.3, p.y + 2);
-        ctx.lineTo(p.x + p.w * 0.36, p.y + p.h * 0.55);
-        ctx.lineTo(p.x + p.w * 0.28, p.y + p.h - 3);
-        ctx.moveTo(p.x + p.w * 0.68, p.y + 2);
-        ctx.lineTo(p.x + p.w * 0.62, p.y + p.h * 0.6);
-        ctx.lineTo(p.x + p.w * 0.72, p.y + p.h - 3);
-        ctx.stroke();
-      }
-
       ctx.restore();
     }
   };
@@ -6439,63 +5709,11 @@
   }
 
   Renderer.prototype._drawThorns = function (ctx, thorns, time, lowEffects) {
-    if (!thorns) return;
-    var t = lowEffects ? 0 : time;
-    ctx.save();
-    ctx.lineJoin = 'round';
     for (var i = 0; i < thorns.length; i++) {
       var bed = thorns[i];
-      if (bed.x + bed.w < this._viewMinX - 24 || bed.x > this._viewMaxX + 24) continue;
-      ctx.save();
-      ctx.translate(bed.x, bed.y + bed.h);
-      var w = bed.w, phase = t * 2.3 + i * 1.7;
-      var halo = ctx.createLinearGradient(0, -46, 0, 2);
-      halo.addColorStop(0, '#ff435000');
-      halo.addColorStop(1, '#ff354969');
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, -46, w, 46);
-      var bark = ctx.createLinearGradient(0, 0, 0, -29);
-      bark.addColorStop(0, '#241129');
-      bark.addColorStop(0.45, '#a32948');
-      bark.addColorStop(0.76, '#ff5559');
-      bark.addColorStop(1, '#ffdb94');
-      for (var side = -1; side <= 1; side += 2) {
-        ctx.save();
-        ctx.translate(side < 0 ? w - 6 : 6, -2);
-        ctx.scale(side, 1);
-        ctx.rotate(0.25 + Math.sin(phase) * 0.08);
-        paintPart(ctx, thornLeaf, '#24605a', '#081621', 2.5);
-        paintPart(ctx, leafVein, '#75a686');
-        ctx.restore();
-      }
-      for (var k = 0; k < 5; k++) {
-        ctx.save();
-        ctx.translate(w * (k + 0.5) / 5, 0);
-        ctx.scale(k % 2 ? -1 : 1, bed.h / 25 * (k === 2 ? 1.19 : k % 2 ? 0.94 : 1.04));
-        ctx.rotate(Math.sin(phase + k * 1.3) * 0.045 - 0.13);
-        paintPart(ctx, barb, '#e95854', '#210e20', 2.6);
-        paintPart(ctx, briar, bark, '#160d1e', 3);
-        paintPart(ctx, briarEdge, '#ffe1b2');
-        if (k % 2) paintPart(ctx, briarBud, '#529277', '#12192a', 1.5);
-        ctx.restore();
-      }
-      // Two crossing runners join the roots without hiding the pointed silhouettes.
-      for (var j = 0; j < 2; j++) {
-        ctx.beginPath();
-        ctx.moveTo(-4, -2);
-        for (var x = 0; x <= w + 4; x += 2) {
-          ctx.lineTo(x, -3 + Math.sin(x * 0.19 + j * Math.PI) * 2.6);
-        }
-        ctx.strokeStyle = '#191327';
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        ctx.strokeStyle = j ? '#934054' : '#517864';
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
-      ctx.restore();
+      if (bed.x + bed.w < this._viewMinX || bed.x > this._viewMaxX) continue;
+      window.Game.BriarArt.draw(ctx, bed, time, lowEffects);
     }
-    ctx.restore();
   };
 
   Renderer.prototype._drawBounceSpores = function (ctx, spores, time) {
@@ -6676,6 +5894,63 @@
         ctx.quadraticCurveTo(cx - 9, cy - 1, cx, cy - 11);
         ctx.closePath();
         ctx.fill();
+      } else if (cr.kind === 'beatSeal') {
+        // Grand Rhythm Chord Seal Gate (resonant gold-turquoise harmonic barrier)
+        var sFlash = cr.deflectTimer > 0 ? cr.deflectTimer / 0.24 : 0;
+        var bPulse = Math.max(pulse, this._rhythmPulse || 0);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        var bgS = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.78);
+        bgS.addColorStop(0, sFlash > 0.05
+          ? 'rgba(255, 242, 178, ' + (0.42 + sFlash * 0.28).toFixed(3) + ')'
+          : 'rgba(140, 248, 255, ' + (0.24 + bPulse * 0.16).toFixed(3) + ')');
+        bgS.addColorStop(1, 'rgba(60, 180, 210, 0)');
+        ctx.fillStyle = bgS;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(w, h) * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        var sGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+        sGrad.addColorStop(0, sFlash > 0.1 ? '#62d9e8' : '#1b5066');
+        sGrad.addColorStop(0.5, '#132d42');
+        sGrad.addColorStop(1, '#0b1829');
+        ctx.beginPath();
+        ctx.moveTo(x + 5, y);
+        ctx.lineTo(x + w - 5, y);
+        ctx.lineTo(x + w, y + 10);
+        ctx.lineTo(x + w, y + h - 10);
+        ctx.lineTo(x + w - 5, y + h);
+        ctx.lineTo(x + 5, y + h);
+        ctx.lineTo(x, y + h - 10);
+        ctx.lineTo(x, y + 10);
+        ctx.closePath();
+        ctx.fillStyle = sGrad;
+        ctx.fill();
+        ctx.strokeStyle = sFlash > 0.1 ? '#ffffff' : (cr.hp === 1 ? '#ffe27a' : '#8cf8ff');
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Three glowing horizontal chord strings vibrating with the beat
+        ctx.strokeStyle = cr.hp === 1 ? '#ffe27a' : '#c6ffff';
+        ctx.lineWidth = 1.6;
+        for (var st = 0; st < 3; st++) {
+          var sy = y + h * (0.26 + st * 0.24);
+          var vib = Math.sin(time * 24 + st * 2) * (1.2 + bPulse * 3.0);
+          ctx.beginPath();
+          ctx.moveTo(x + 4, sy);
+          ctx.quadraticCurveTo(cx, sy + vib, x + w - 4, sy);
+          ctx.stroke();
+        }
+        // Central harmonic diamond crest
+        ctx.fillStyle = '#ffe27a';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 11 - bPulse * 2);
+        ctx.lineTo(cx + 9 + bPulse * 1.5, cy);
+        ctx.lineTo(cx, cy + 11 + bPulse * 2);
+        ctx.lineTo(cx - 9 - bPulse * 1.5, cy);
+        ctx.closePath();
+        ctx.fill();
       } else {
         // Heavy Seal Door: imposing dark-violet & gold runic crystal monolith
         var deflectFlash = cr.deflectTimer > 0 ? cr.deflectTimer / 0.30 : 0;
@@ -6779,6 +6054,47 @@
       var pulse = 0.5 + 0.5 * Math.sin(time * 4.2 + po.phase);
 
       if (ready) {
+        if (po.isBeatDrum) {
+          // Resonant Taiko Rhythm Pogo Drum (pulsing on musical beat, zero shadowBlur)
+          var dPulse = Math.max(pulse, this._rhythmPulse || 0);
+          var dr = po.radius * (0.95 + dPulse * 0.16);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          var dg = ctx.createRadialGradient(x, y, 4, x, y, dr * 2.15);
+          dg.addColorStop(0, 'rgba(255, 226, 122, ' + (0.42 + dPulse * 0.22).toFixed(3) + ')');
+          dg.addColorStop(0.52, 'rgba(120, 245, 232, 0.22)');
+          dg.addColorStop(1, 'rgba(40, 210, 180, 0)');
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.arc(x, y, dr * 2.15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Dark lacquered drum rim + glowing gold-ivory stretched drumhead
+          ctx.fillStyle = '#2d1420';
+          ctx.strokeStyle = '#080c16';
+          ctx.lineWidth = 3.0;
+          ctx.beginPath();
+          ctx.arc(x, y, dr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#fff1c4';
+          ctx.strokeStyle = '#ffe27a';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.arc(x, y, dr * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Inner resonance ripple emblem
+          ctx.strokeStyle = '#28c4ba';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.arc(x, y, dr * (0.34 + dPulse * 0.16), 0, Math.PI * 2);
+          ctx.stroke();
+          continue;
+        }
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         var pg = ctx.createRadialGradient(x, y, 3, x, y, 48 + pulse * 8);
@@ -7032,7 +6348,7 @@
   };
 
   // World-space silhouettes stay behind the signs and never form solid ledges.
-  function paintUnderstory(p, perch) {
+  function paintUnderstory(p, perch, bed) {
     var tile = document.createElement('canvas');
     tile.width = p.w;
     tile.height = 155;
@@ -7048,6 +6364,7 @@
       c.fill();
     }
     for (var x = 10; x < p.w; x += 57 + rand() * 118) {
+      if (bed && p.x + x >= bed.x - 72 && p.x + x <= bed.x + bed.w + 72) continue;
       var h = 19 + rand() * 62;
       for (var i = -4; i <= 4; i++) {
         leaf(x, 0, i * 13, -h * (1 - Math.abs(i) * 0.14) * (0.4 + rand() * 0.7),
@@ -7109,49 +6426,8 @@
         continue;
       }
       var e = this._platformCache.entries[i];
-      if (!e.understory) e.understory = paintUnderstory(p, e.perch);
+      if (!e.understory) e.understory = paintUnderstory(p, e.perch, e.bed);
       ctx.drawImage(e.understory, p.x, p.y - e.understory.height);
-    }
-    ctx.restore();
-  };
-
-  // Silky strands in the intermediate parallax plane sway independently.
-  Renderer.prototype._drawCanopy = function (ctx, off, fire) {
-    var step = 304, offset = off.x * 0.46;
-    ctx.save();
-    for (var i = Math.floor(-offset / step); i * step + offset < this.width + step; i++) {
-      var phase = i * 17.13;
-      var x = i * step + offset + 55 * Math.sin(phase);
-      var length = Math.min(310, this.height * 0.37) * (0.67 + 0.3 * Math.cos(phase)) +
-        Math.sin(off.y * 0.002 + phase) * 28;
-      for (var k = 0; k < 3; k++) {
-        var h = length * (1 - k * 0.23);
-        var sway = Math.sin(this._realTime * 0.76 + phase + k) * 8;
-        ctx.save();
-        ctx.translate(x + k * 19, 0);
-        ctx.strokeStyle = '#0a1624b5';
-        ctx.lineWidth = 2.2 - k * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.quadraticCurveTo(-20, h * 0.5, sway, h);
-        ctx.stroke();
-        for (var j = 1; j < 13; j++) {
-          var t = j / 13;
-          var px = -40 * t * (1 - t) + sway * t * t, y = h * t;
-          var dx = (j % 2 ? 1 : -1) * (17 - t * 11);
-          ctx.fillStyle = j % 3 ? '#0b1929cc' : '#183443bb';
-          ctx.beginPath();
-          ctx.moveTo(px, y);
-          ctx.quadraticCurveTo(px + dx, y, px + dx, y + 22 - 11 * t);
-          ctx.quadraticCurveTo(px, y + 12, px, y);
-          ctx.fill();
-        }
-        ctx.fillStyle = fire > 0.5 ? '#ffc18699' : '#8cefd699';
-        ctx.beginPath();
-        ctx.ellipse(sway, h, 1.7, 3.6, -0.18, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
     }
     ctx.restore();
   };
@@ -7213,6 +6489,7 @@
     var left = -off.x / off.zoom - 45, right = (this.width - off.x) / off.zoom + 45;
     var i;
     var fbG = this._themeFireBlend || 0;
+    var beatSway = (this._rhythmPulse || 0) * 0.11;
     ctx.lineCap = 'round';
 
     var gBaseCol = fbG <= 0.01 ? '#0d2e33' : fbG >= 0.99 ? '#2c1510' : lerpRgb([13, 46, 51], [44, 21, 16], fbG);
@@ -7229,9 +6506,10 @@
       if (g.x < left || g.x > right) continue;
       var grow = 1 - clamp((g.regrow - this._realTime) / 1.5, 0, 1);
       var h = 3 + (g.h - 3) * grow;
-      var tipX = g.x + Math.sin(g.angle) * h;
-      var tipY = g.y - Math.cos(g.angle) * h;
-      var mid = g.x + Math.sin(g.angle * 0.45) * h * 0.55;
+      var swayAng = g.angle + (i % 2 ? beatSway : -beatSway);
+      var tipX = g.x + Math.sin(swayAng) * h;
+      var tipY = g.y - Math.cos(swayAng) * h;
+      var mid = g.x + Math.sin(swayAng * 0.45) * h * 0.55;
       ctx.fillStyle = grow < 0.1 ? gBaseCol : g.glow ? gMidGlow : gMidSoft;
       ctx.beginPath();
       ctx.moveTo(g.x - g.width * 0.5, g.y + 1);
@@ -7284,53 +6562,6 @@
       ctx.ellipse(capX, capY, m.capW * 0.6, m.capW * 0.34, m.lean * 0.05, Math.PI, Math.PI * 2);
       ctx.closePath();
       ctx.fill();
-    }
-  };
-
-  Renderer.prototype._drawForegroundParallax = function (ctx, cam) {
-    var parallax = 1.22;
-    var span = this._fgRocks.length * 480;
-    var offsetX = Math.round(cam.x * parallax);
-
-    ctx.fillStyle = '#03060d';
-    for (var i = 0; i < this._fgRocks.length; i++) {
-      var fg = this._fgRocks[i];
-      var sx = (((fg.x - offsetX) % span) + span) % span - 240;
-      if (sx > this.width + 240) continue;
-
-      if (fg.isTop) {
-        // Subtle dark rock overhang at very top edge of screen
-        ctx.beginPath();
-        ctx.moveTo(sx, -10);
-        ctx.lineTo(sx + fg.w, -10);
-        ctx.lineTo(sx + fg.w * (fg.peak + 0.2), fg.h * 0.55);
-        ctx.lineTo(sx + fg.w * fg.peak, fg.h * 0.9);
-        ctx.lineTo(sx + fg.w * (fg.peak - 0.2), fg.h * 0.42);
-        ctx.closePath();
-        ctx.fill();
-
-        if (fg.hasVine) {
-          var vx = sx + fg.w * fg.peak;
-          var sw = Math.sin(this._realTime * 1.1 + fg.phase) * 8;
-          ctx.strokeStyle = '#03060d';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.moveTo(vx, fg.h * 0.7);
-          ctx.quadraticCurveTo(vx + sw * 0.5, fg.h + fg.vineLen * 0.5, vx + sw, fg.h + fg.vineLen);
-          ctx.stroke();
-        }
-      } else {
-        // Subtle dark rock outcrop at very bottom edge of screen (never blocks playfield)
-        var by = this.height + 12;
-        ctx.beginPath();
-        ctx.moveTo(sx, by);
-        ctx.lineTo(sx + fg.w * (fg.peak - 0.22), by - fg.h * 0.55);
-        ctx.lineTo(sx + fg.w * fg.peak, by - fg.h);
-        ctx.lineTo(sx + fg.w * (fg.peak + 0.24), by - fg.h * 0.48);
-        ctx.lineTo(sx + fg.w, by);
-        ctx.closePath();
-        ctx.fill();
-      }
     }
   };
 
@@ -7910,56 +7141,6 @@
     ctx.restore();
   };
 
-  Renderer.prototype._drawSpores = function (ctx, cam) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    var wrapW = this.width + 220;
-    var wrapH = this.height + 160;
-    var bw = this._biomeWeights;
-    var fb = this._themeFireBlend || 0;
-    // Biome-driven ambient particle color -> transitions into rising glowing embers & warm ash flakes in Fire Theme!
-    var basePr = 95 * bw[0] + 150 * bw[1] + 255 * bw[2] + 255 * bw[3];
-    var basePg = 248 * bw[0] + 185 * bw[1] + 135 * bw[2] + 222 * bw[3];
-    var basePb = 240 * bw[0] + 255 * bw[1] + 68 * bw[2] + 128 * bw[3];
-    var pr = Math.round(lerp(basePr, 255, fb));
-    var pg = Math.round(lerp(basePg, 118, fb));
-    var pb = Math.round(lerp(basePb, 26, fb));
-
-    for (var i = 0; i < this._spores.length; i++) {
-      var s = this._spores[i];
-      var windVert = bw[3] > 0.5 ? -s.driftY * 0.8 : s.driftY * (1 + bw[2] * 1.4);
-      var fireVert = s.driftY * (2.6 + (i % 3) * 0.55); // s.driftY is negative (-6..-20), so embers rise upward!
-      var vertDir = lerp(windVert, fireVert, fb);
-      var swayX = fb * Math.sin(this._realTime * 2.2 + s.phase) * 14;
-      var sx = (((s.x + this._realTime * s.driftX + swayX - cam.x * s.depth * 0.42) % wrapW) + wrapW) % wrapW - 110;
-      var sy = (((s.y + this._realTime * vertDir - cam.y * s.depth * 0.25) % wrapH) + wrapH) % wrapH - 80;
-
-      var pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this._realTime * (s.pulseSpeed + fb * 2.4) + s.phase));
-      var isAshFlake = fb > 0.35 && (i % 4 === 0);
-      var r = s.size * (isAshFlake ? (1.6 + pulse * 0.8) : (2.4 + pulse * 1.4));
-
-      var g = ctx.createRadialGradient(sx, sy, 0.3, sx, sy, r);
-      if (isAshFlake) {
-        // Warm glowing ash cinder flake
-        g.addColorStop(0, 'rgba(255, 208, 142, ' + (pulse * 0.65 * fb).toFixed(3) + ')');
-        g.addColorStop(0.55, 'rgba(195, 86, 36, ' + (pulse * 0.32 * fb).toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(120, 38, 14, 0)');
-      } else {
-        g.addColorStop(0, fb > 0.5
-          ? 'rgba(255, 246, 195, ' + (pulse * 0.88).toFixed(3) + ')'
-          : 'rgba(255, 252, 245, ' + (pulse * 0.75).toFixed(3) + ')');
-        g.addColorStop(0.42, 'rgba(' + pr + ',' + pg + ',' + pb + ',' + (pulse * (0.34 + fb * 0.16)).toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(' + pr + ',' + pg + ',' + pb + ', 0)');
-      }
-
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  };
-
   Renderer.prototype._drawSpeedLines = function (ctx, player) {
     var speed = Math.sqrt(player.vx * player.vx + player.vy * player.vy);
     var intensity = clamp((speed - 560) / 360, 0, 1);
@@ -8192,40 +7373,6 @@
     }
   };
 
-  Renderer.prototype._drawWeather = function (ctx, state) {
-    var zone = state.level.getBiomeIndex(state.player.x);
-    var pal = state.level.getPaletteIndex ? state.level.getPaletteIndex(state.player.x) : (zone % 4);
-    var isFire = state.player.element === 'fire';
-    var tint = isFire ? '#ff7c24' : (['#8affc8', '#5acbff', '#ccaaff', '#ffe394'][pal] || '#8affc8');
-    var time = this._realTime;
-    ctx.save();
-    ctx.fillStyle = tint;
-    ctx.globalAlpha = isFire ? 0.055 : 0.045;
-    ctx.fillRect(0, 0, this.width, this.height);
-    for (var i = 0; i < 54; i++) {
-      var speed = isFire ? -68 : ([15, 58, -48, 24][pal] || 20);
-      var x = (i * 173 + Math.sin(time + i) * 25 - state.camera.x * 0.18) % this.width;
-      var y = (i * 91 + time * speed - state.camera.y * 0.2) % this.height;
-      ctx.save();
-      ctx.translate((x + this.width) % this.width, (y + this.height) % this.height);
-      ctx.globalAlpha = (isFire ? 0.24 : 0.16) + 0.16 * Math.sin(i + time * 2.5);
-      ctx.rotate(pal === 1 && !isFire ? 0.14 : time * 0.6 + i);
-      if (isFire || pal === 2) {
-        ctx.fillStyle = i % 3 === 0 ? '#fff2b0' : i % 2 ? '#ff8a2b' : '#ff4818';
-        ctx.beginPath();
-        ctx.arc(0, 0, 1.4 + (i % 3) * 0.7, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (pal === 1) ctx.fillRect(0, 0, 1, 14);
-      else if (pal === 3 || pal === 0) {
-        ctx.beginPath();
-        ctx.ellipse(0, 0, pal === 3 ? 6 : 3, 1.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else ctx.fillRect(0, 0, 2, 4);
-      ctx.restore();
-    }
-    ctx.restore();
-  };
-
   // Local silhouettes face right. Only visual joints move relative to the collision body.
   var shell = new Path2D('M-21 5 Q-14 1 -16 -11 L-11 -8 Q-5 -18 7 -10 Q14 -6 14 5 Q-4 12 -21 5Z');
   var carapace = new Path2D('M-19 3 Q-11 -2 -12 -12 Q-6 -7 1 -11 Q-4 -6 -3 3 Q-12 1 -19 3Z');
@@ -8441,79 +7588,6 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = light;
     ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-    ctx.restore();
-  };
-
-  Renderer.prototype._drawHud = function (ctx, state) {
-    if (state.mode !== 'playing') return;
-    var p = state.player;
-    var fire = p.element === 'fire';
-    var cfg = window.Game.Config;
-    // No persistent HP. Read the active movement resource without changing simulation.
-    var spirit = fire ? p.flightFuel / cfg.FIRE_FLIGHT_MAX :
-      p.dashAvailable ? 1 - p.dashCooldown / cfg.DASH_COOLDOWN : 0;
-    spirit = clamp(spirit, 0, 1);
-    var danger = spirit < 0.25;
-    var pulse = state.lowEffects ? 0 : Math.pow(Math.max(0, Math.sin(state.time * 8)), 6);
-    ctx.save();
-    if (danger) {
-      var radius = Math.hypot(this.width, this.height) / 2;
-      var edge = ctx.createRadialGradient(this.width/2, this.height/2, radius * .46,
-        this.width/2, this.height/2, radius);
-      edge.addColorStop(0, 'transparent');
-      edge.addColorStop(1, 'rgba(91,13,10,' + (.24 + pulse * .19) + ')');
-      ctx.fillStyle = edge;
-      ctx.fillRect(0, 0, this.width, this.height);
-    }
-    ctx.textBaseline = 'top';
-    ctx.shadowColor = '#000';
-    ctx.shadowBlur = 4;
-    ctx.font = '16px "Courier New", monospace';
-    ctx.fillStyle = '#d8d4cc';
-    ctx.fillText(formatTime(state.runTime) + (state.fireTrial ? ' · DENEME' : ''), 18, 17);
-    ctx.font = '13px "Courier New", monospace';
-    ctx.fillText(fire ? 'ALEV · UÇUŞ' : 'RUH · ATILMA', 18, 43);
-    ctx.strokeStyle = danger ? '#b35040' : '#a9a8a0';
-    ctx.strokeRect(18.5, 61.5, 126, 7);
-    ctx.fillStyle = danger ? '#ca6751' : fire ? '#c09177' : '#acbfc1';
-    ctx.fillRect(20, 63, 123 * spirit, 4);
-    ctx.fillRect(15, 62, 7, 1);
-    ctx.fillRect(141, 67, 7, 1);
-    ctx.fillStyle = '#d8d4cce0';
-    ctx.fillText('Düşme   ' + state.falls, 18, 79);
-    ctx.fillText('Mühür   ' + state.level.crystalsBroken + '/' + state.level.totalCrystals, 18, 96);
-    var found = state.level.secrets.filter(function (secret) { return secret.found; }).length;
-    if (found) ctx.fillText('Töz     ' + found + '/' + state.level.secrets.length, 18, 113);
-    if (p.chain > 1) {
-      ctx.fillText('ZİNCİR ×' + p.chain, 18, 132);
-      ctx.fillRect(18, 148, 76 * clamp(p.chainTime / cfg.CHAIN_WINDOW, 0, 1), 1);
-    }
-    var boss = state.level.boss;
-    var hudGuardian = null;
-    if (boss && boss.hp && p.x > (state.level.bossArenaX || 12020)) {
-      hudGuardian = boss;
-    } else if (state.level.enemies) {
-      for (var mi = 0; mi < state.level.enemies.length; mi++) {
-        var me = state.level.enemies[mi];
-        if (me.kind === 'miniboss' && me.hp > 0 && Math.abs(p.x - me.home.x) < 580) {
-          hudGuardian = me;
-          break;
-        }
-      }
-    }
-    if (hudGuardian) {
-      var mid = this.width / 2;
-      var y = this.width < 600 ? 205 : 119;
-      ctx.textAlign = 'center';
-      ctx.fillText(hudGuardian.name || 'ZİRVE BEKÇİSİ', mid, y);
-      var total = hudGuardian.home.hp || 12;
-      var barW = hudGuardian.kind === 'boss' ? 240 : 196;
-      var segW = barW / total;
-      for (var i = 0; i < total; i++) {
-        ctx.fillStyle = i < hudGuardian.hp ? '#ba6753' : '#423739';
-        ctx.fillRect(mid - barW * 0.5 + i * segW, y + 18, Math.max(2, segW - 2), 4);
-      }
-    }
     ctx.restore();
   };
 

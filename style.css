@@ -50,7 +50,7 @@ button:is(:hover,:focus-visible), label:is(:hover,:focus-within),
 section:not(:has(:hover,:focus-visible)) #startBtn {
   color: #faf6ec; outline: none; animation: twitch .19s steps(3);
 }
-button:not(.mute-btn):is(:hover,:focus-visible)::before, label:is(:hover,:focus-within)::before,
+button:not(.mute-btn):not(.step-btn):is(:hover,:focus-visible)::before, label:is(:hover,:focus-within)::before,
 section:not(:has(:hover,:focus-visible)) #startBtn::before {
   content: ""; position: absolute; right: calc(100% + 1em); width: 6vw; height: 6px;
   background: linear-gradient(90deg,transparent,var(--rust) 75%,#d79373);
@@ -59,6 +59,23 @@ section:not(:has(:hover,:focus-visible)) #startBtn::before {
 .mute-btn { position: fixed; z-index: 2; top: 8px; right: 10px; width: 42px; justify-content: center; color: #d8d4cca8; }
 #pauseBtn { right: 54px; }
 .mute-btn:focus-visible { outline: 1px dotted var(--bone); }
+.offset-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.4em;
+  min-height: 42px; padding: 1.2vh 0;
+  font: 400 clamp(16px,2.4vh,24px) Georgia,serif; color: #b4b2ad; letter-spacing: .05em;
+  text-shadow: 1px 2px 5px #000;
+}
+.offset-ctrl { display: inline-flex; align-items: center; gap: .6em; }
+.offset-val {
+  min-width: 4.8em; text-align: center;
+  font: 15px/1 'Courier New',monospace; color: #eee9df; letter-spacing: .08em;
+}
+.step-btn {
+  min-height: 30px; min-width: 30px; padding: 0; justify-content: center;
+  border: 1px solid #aaa29980; letter-spacing: 0; font-size: 18px; line-height: 1;
+}
+.step-btn:is(:hover,:focus-visible) { border-color: var(--rust); color: #faf6ec; }
+.music-credit { margin-top: 1.4vh; font: 12px/1.4 'Courier New',monospace; color: #999893; letter-spacing: .06em; }
 footer, dl, .stat-item, .record-badge {
   font: 14px/1.5 'Courier New',monospace; color: #b5b3ad;
 }

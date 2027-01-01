@@ -7,7 +7,8 @@
         kind: def.kind, name: def.name || '', x: def.x, y: def.y, home: def,
         radius: def.kind === 'boss' ? 32 : def.kind === 'miniboss' ? 26 : def.kind === 'emberDummy' ? 22 : 16,
         hp: def.hp, maxHp: def.hp, phase: 0, flash: 0, lastHit: -1, cooldown: 1.4,
-        warning: 0, aim: 1, respawnTimer: 0
+        warning: 0, aim: 1, respawnTimer: 0, lastFireBeat: -1,
+        beatLock: !!def.beatLock, beatPeriod: def.beatPeriod || 50
       };
     });
     this.boss = this.enemies.find(function (enemy) { return enemy.kind === 'boss'; });
@@ -101,7 +102,12 @@
         enemy.kickY = attack.kind === 'heavy' ? (attack.aimY ? attack.aimY : -0.78) : attack.kind === 'uppercut' ? -1 : attack.kind === 'pogo' ? 1 : 0;
         enemy.kickX = attack.kind === 'heavy' ? (attack.aimY ? 0 : 0.7 * attack.dir) : enemy.kickY ? 0 : attack.kind === 'spin' ? Math.sign(-dx) || attack.dir : attack.dir;
         var previousHp = enemy.hp;
-        enemy.hp = Math.max(0, enemy.hp - attack.damage);
+        var dmg = attack.damage;
+        if (this.score && callbacks && callbacks.onRhythmEnemyHit) {
+          var rBonus = callbacks.onRhythmEnemyHit(enemy, attack);
+          if (rBonus && rBonus.bonusDamage) dmg += rBonus.bonusDamage;
+        }
+        enemy.hp = Math.max(0, enemy.hp - dmg);
         var halfHp = Math.ceil((enemy.maxHp || 12) * 0.5);
         if ((enemy.kind === 'boss' || enemy.kind === 'miniboss') && previousHp > halfHp && enemy.hp <= halfHp) {
           enemy.cooldown = 0;
@@ -122,16 +128,39 @@
       var bossTriggerX = this.bossArenaX || 12120;
       var engageRange = enemy.kind === 'miniboss' ? 480 : 420;
       if (enemy.kind !== 'walker' && enemy.kind !== 'emberDummy' && distance < engageRange && (enemy.kind !== 'boss' || center.x > bossTriggerX)) {
-        enemy.cooldown -= dt;
-        if (enemy.cooldown <= 0 && !enemy.warning) {
-          enemy.warning = 0.65;
-          enemy.aim = Math.atan2(dy, dx);
-        }
-        if (enemy.warning > 0) {
-          enemy.warning = Math.max(0, enemy.warning - dt);
-          if (!enemy.warning) {
-            this.fireVolley(enemy);
-            enemy.cooldown = enemy.kind === 'boss' ? 1.25 : enemy.kind === 'miniboss' ? 1.55 : 2.2;
+        if (this.score && enemy.beatLock && callbacks && callbacks.getRhythmBeatInfo) {
+          // Beat-locked SON VURUŞ Boss: telegraphs & fires volleys strictly on musical beats!
+          var bInfo = callbacks.getRhythmBeatInfo();
+          var beatNum = Math.floor(bInfo.beatFloat);
+          var halfHpB = Math.ceil((enemy.maxHp || 8) * 0.5);
+          var cadence = enemy.hp <= halfHpB ? 2 : 4;
+          var nextBeat = Math.floor(beatNum / cadence) * cadence + cadence;
+          var beatsUntil = nextBeat - bInfo.beatFloat;
+          if (beatsUntil <= 1.0 && !enemy.warning && enemy.lastFireBeat !== nextBeat) {
+            enemy.warning = Math.max(0.28, beatsUntil * bInfo.periodSec);
+            enemy.aim = Math.atan2(dy, dx);
+            enemy.targetFireBeat = nextBeat;
+          }
+          if (enemy.warning > 0) {
+            enemy.warning = Math.max(0, enemy.warning - dt);
+            if (!enemy.warning || bInfo.beatFloat >= (enemy.targetFireBeat || nextBeat)) {
+              enemy.warning = 0;
+              enemy.lastFireBeat = enemy.targetFireBeat || nextBeat;
+              this.fireVolley(enemy);
+            }
+          }
+        } else {
+          enemy.cooldown -= dt;
+          if (enemy.cooldown <= 0 && !enemy.warning) {
+            enemy.warning = 0.65;
+            enemy.aim = Math.atan2(dy, dx);
+          }
+          if (enemy.warning > 0) {
+            enemy.warning = Math.max(0, enemy.warning - dt);
+            if (!enemy.warning) {
+              this.fireVolley(enemy);
+              enemy.cooldown = enemy.kind === 'boss' ? 1.25 : enemy.kind === 'miniboss' ? 1.55 : 2.2;
+            }
           }
         }
       } else {

@@ -15,26 +15,25 @@
     return Math.hypot(dx, dy) <= atk.radius + radius;
   }
 
-  function Level() {
+  function Level(musical) {
     this.spawn = { x: 80, y: 484 };
     this.fireTrialSpawn = {"x": 48320, "y": -341};
     this.fireTrialCheckpointId = 23;
     this.bossArenaX = 90716;
-    this.killY = 760;
     this.bounds = {"minX": -40, "maxX": 92356, "minY": -2927, "maxY": 960};
 
     // 10-Act Grand 5-Minute Speedrun World
     this.biomes = [
-      {"id": 0, "palette": 0, "startX": -100, "endX": 11470, "killY": 800, "name": "RÜZGARIN UYANIŞI", "sub": "Bölge I · Akış, Kombo & Bash"},
-      {"id": 1, "palette": 0, "startX": 11470, "endX": 20765, "killY": 565, "name": "ZÜMRÜT POGO VADİSİ", "sub": "Bölge II · Pogo Zincirleri & Dikenli Adalar"},
-      {"id": 2, "palette": 1, "startX": 20765, "endX": 29706, "killY": 340, "name": "PENÇE KULESİ", "sub": "Bölge III · Büyük Dikey Tırmanış"},
-      {"id": 3, "palette": 1, "startX": 29706, "endX": 40232, "killY": 17, "name": "KRİSTAL RÜZGÂR KÖPRÜLERİ", "sub": "Bölge IV · Çöken Köprüler & Hava Akımları"},
-      {"id": 4, "palette": 2, "startX": 40232, "endX": 48242, "killY": -25, "name": "MÜHÜR SALONU", "sub": "Bölge V · Kasırga, Great Slash & Taş Muhafız"},
-      {"id": 5, "palette": 2, "startX": 48242, "endX": 56207, "killY": 80, "name": "KOR TAPINAĞI", "sub": "Bölge VI · Alev Çekirdeği, Katon & Kanatlar"},
-      {"id": 6, "palette": 2, "startX": 56207, "endX": 67018, "killY": 90, "name": "ALEV KANYONU", "sub": "Bölge VII · Alev Kanatları & Gök Köprüleri"},
-      {"id": 7, "palette": 2, "startX": 67018, "endX": 75379, "killY": 90, "name": "GÖK BACASI", "sub": "Bölge VIII · Volkanik Dikey Yükseliş"},
-      {"id": 8, "palette": 3, "startX": 75379, "endX": 84779, "killY": -940, "name": "FIRTINA VE KOR SINAVI", "sub": "Bölge IX · Kinetik Sentez & Kor Şövalyesi"},
-      {"id": 9, "palette": 3, "startX": 84779, "endX": 92416, "killY": -1447, "name": "ZİRVE SUNAKI", "sub": "Bölge X · Zirve Bekçisi & Altın Ruh Ağacı"}
+      {"id": 0, "palette": 0, "startX": -100, "endX": 11470, "name": "RÜZGARIN UYANIŞI", "sub": "Bölge I · Akış, Kombo & Bash"},
+      {"id": 1, "palette": 0, "startX": 11470, "endX": 20765, "name": "ZÜMRÜT POGO VADİSİ", "sub": "Bölge II · Pogo Zincirleri & Dikenli Adalar"},
+      {"id": 2, "palette": 1, "startX": 20765, "endX": 29706, "name": "PENÇE KULESİ", "sub": "Bölge III · Büyük Dikey Tırmanış"},
+      {"id": 3, "palette": 1, "startX": 29706, "endX": 40232, "name": "KRİSTAL RÜZGÂR KÖPRÜLERİ", "sub": "Bölge IV · Çöken Köprüler & Hava Akımları"},
+      {"id": 4, "palette": 2, "startX": 40232, "endX": 48242, "name": "MÜHÜR SALONU", "sub": "Bölge V · Kasırga, Great Slash & Taş Muhafız"},
+      {"id": 5, "palette": 2, "startX": 48242, "endX": 56207, "name": "KOR TAPINAĞI", "sub": "Bölge VI · Alev Çekirdeği, Katon & Kanatlar"},
+      {"id": 6, "palette": 2, "startX": 56207, "endX": 67018, "name": "ALEV KANYONU", "sub": "Bölge VII · Alev Kanatları & Gök Köprüleri"},
+      {"id": 7, "palette": 2, "startX": 67018, "endX": 75379, "name": "GÖK BACASI", "sub": "Bölge VIII · Volkanik Dikey Yükseliş"},
+      {"id": 8, "palette": 3, "startX": 75379, "endX": 84779, "name": "FIRTINA VE KOR SINAVI", "sub": "Bölge IX · Kinetik Sentez & Kor Şövalyesi"},
+      {"id": 9, "palette": 3, "startX": 84779, "endX": 92416, "name": "ZİRVE SUNAKI", "sub": "Bölge X · Zirve Bekçisi & Altın Ruh Ağacı"}
     ];
 
     this.platformDefs = [
@@ -220,31 +219,27 @@
       {"x": 79404, "y": -1807, "w": 92, "h": 485}
     ];
 
+    // One uninterrupted bramble bed per chosen shelf. Preserve both landing ends.
     this.thorns = [
-      {"x": 4078, "y": 380, "w": 60, "h": 25},
-      {"x": 9593, "y": 175, "w": 60, "h": 25},
-      {"x": 13296, "y": 140, "w": 60, "h": 25},
-      {"x": 13566, "y": 140, "w": 60, "h": 25},
-      {"x": 18748, "y": 0, "w": 60, "h": 25},
-      {"x": 23254, "y": -1245, "w": 60, "h": 25},
-      {"x": 24861, "y": -1049, "w": 56, "h": 24},
-      {"x": 25751, "y": -659, "w": 56, "h": 24},
-      {"x": 28430, "y": -719, "w": 56, "h": 24},
-      {"x": 30513, "y": -340, "w": 60, "h": 25},
-      {"x": 31506, "y": -340, "w": 60, "h": 25},
-      {"x": 37787, "y": -405, "w": 60, "h": 25},
-      {"x": 39504, "y": -385, "w": 60, "h": 25},
-      {"x": 39826, "y": -385, "w": 60, "h": 25},
-      {"x": 45806, "y": -330, "w": 60, "h": 25},
-      {"x": 46136, "y": -330, "w": 60, "h": 25},
-      {"x": 55564, "y": -405, "w": 60, "h": 25},
-      {"x": 55836, "y": -405, "w": 60, "h": 25},
-      {"x": 63154, "y": -345, "w": 60, "h": 25},
-      {"x": 69531, "y": -1535, "w": 60, "h": 25},
-      {"x": 72075, "y": -1344, "w": 56, "h": 24},
-      {"x": 72975, "y": -964, "w": 56, "h": 24},
-      {"x": 75742, "y": -1265, "w": 60, "h": 25},
-      {"x": 76052, "y": -1265, "w": 60, "h": 25}
+      { x: 4050, y: 371, w: 126, h: 34 },
+      { x: 9550, y: 166, w: 152, h: 34 },
+      { x: 13394, y: 131, w: 156, h: 34 },
+      { x: 18705, y: -9, w: 148, h: 34 },
+      { x: 23235, y: -1254, w: 100, h: 34 },
+      { x: 24861, y: -1059, w: 56, h: 34 },
+      { x: 25751, y: -669, w: 56, h: 34 },
+      { x: 28430, y: -729, w: 56, h: 34 },
+      { x: 30494, y: -349, w: 100, h: 34 },
+      { x: 31487, y: -349, w: 100, h: 34 },
+      { x: 37768, y: -414, w: 100, h: 34 },
+      { x: 39616, y: -394, w: 166, h: 34 },
+      { x: 45922, y: -339, w: 162, h: 34 },
+      { x: 55649, y: -414, w: 158, h: 34 },
+      { x: 63135, y: -354, w: 100, h: 34 },
+      { x: 69512, y: -1544, w: 100, h: 34 },
+      { x: 72075, y: -1354, w: 56, h: 34 },
+      { x: 72975, y: -974, w: 56, h: 34 },
+      { x: 75846, y: -1274, w: 164, h: 34 }
     ];
 
     this.sporeDefs = [
@@ -492,6 +487,7 @@
       {"x": 90996, "y": -2139, "key": "ZİRVE BEKÇİSİ", "label": "KATON & KESİKLERLE YEN"}
     ];
 
+    if (musical) window.Game.BeatCourse.build(this);
     this.platforms = [];
     this.crystals = [];
     this.pogoOrbs = [];
@@ -506,6 +502,7 @@
     this.totalCrystals = this.crystalDefs.length;
     this.crystalsBroken = 0;
     this.reset();
+    this.acidPools = this.score ? this.score.pools : makePools(this.platforms);
   }
 
   Level.prototype.getBiomeIndex = function (x) {
@@ -520,10 +517,34 @@
     return this.biomes[idx] ? this.biomes[idx].palette : 0;
   };
 
-  Level.prototype.getKillY = function (x) {
-    var idx = this.getBiomeIndex(x);
-    var b = this.biomes[idx];
-    return b && typeof b.killY === 'number' ? b.killY : this.killY;
+  function makePools(platforms) {
+    var banks = platforms.filter(function (p) {
+      return p.h >= 200 && p.w >= 200 && !p.crumble;
+    }).sort(function (a, b) { return a.x - b.x; });
+    var last = banks[0];
+    var pools = [{ left: -Infinity, right: last.x, y: last.y + 200 }];
+    for (var i = 1; i < banks.length; i++) {
+      var bank = banks[i], edge = last.x + last.w;
+      if (bank.x > edge) {
+        // Keep both cliff faces solid down to the water on steep descents.
+        var y = Math.min(Math.max(last.y, bank.y) + 200,
+          last.y + last.h - 12, bank.y + bank.h - 12);
+        pools.push({ left: edge, right: bank.x, y: y });
+      }
+      if (bank.x + bank.w > edge) last = bank;
+    }
+    pools.push({ left: last.x + last.w, right: Infinity, y: last.y + 200 });
+    return pools;
+  }
+
+  Level.prototype.acidContact = function (player) {
+    var left = player.x + 3, right = player.x + player.w - 3;
+    for (var i = 0; i < this.acidPools.length; i++) {
+      var pool = this.acidPools[i];
+      if (right <= pool.left) break;
+      if (left < pool.right && player.y + player.h >= pool.y) return pool;
+    }
+    return null;
   };
 
   Level.prototype._buildSpatialIndex = function () {
@@ -575,6 +596,7 @@
         y: d.y,
         w: d.w,
         h: d.h,
+        runway: !!this.score,
         crumble: !!d.crumble,
         solid: true,
         crumbleState: 'intact',
@@ -596,6 +618,12 @@
         w: cd.w,
         h: cd.h,
         kind: cd.kind,
+        hp: typeof cd.hp === 'number' ? cd.hp : 1,
+        maxHp: typeof cd.hp === 'number' ? cd.hp : 1,
+        beatTick: cd.beatTick,
+        zone: cd.zone,
+        palette: cd.palette,
+        step: cd.step,
         lockedBy: typeof cd.lockedBy === 'number' ? cd.lockedBy : -1,
         solid: true,
         broken: false,
@@ -615,7 +643,12 @@
         id: i,
         x: po.x,
         y: po.y,
-        radius: 22,
+        radius: po.isBeatDrum ? 26 : 22,
+        isBeatDrum: !!po.isBeatDrum,
+        beatTick: po.beatTick,
+        zone: po.zone,
+        palette: po.palette,
+        step: po.step,
         state: 'ready',
         timer: 0,
         pulse: 0,
@@ -633,7 +666,9 @@
       var orb = this.orbDefs[i];
       this.orbs.push({
         id: i, x: orb.x, y: orb.y, homeX: orb.x, homeY: orb.y,
-        radius: 18, state: 'ready', timer: 0, vx: 0, vy: 0, phase: i * 1.5
+        radius: 18, isBeatOrb: !!orb.isBeatOrb, beatTick: orb.beatTick,
+        zone: orb.zone, palette: orb.palette, step: orb.step,
+        state: 'ready', timer: 0, vx: 0, vy: 0, phase: i * 1.5
       });
     }
     this.secrets = this.secretDefs.map(function (point) {
@@ -646,6 +681,9 @@
       };
     });
     this.resetEncounters();
+    if (this.score && window.Game.BeatCourse && window.Game.BeatCourse.resetEntities) {
+      window.Game.BeatCourse.resetEntities(this);
+    }
     this.learnedHints = {};
     for (i = 0; i < this.hints.length; i++) this.hints[i].opacity = 1;
 
@@ -653,6 +691,7 @@
     for (i = 0; i < this.checkpointDefs.length; i++) {
       var cp = this.checkpointDefs[i];
       this.checkpoints.push({
+        tick: cp.tick,
         id: cp.id,
         x: cp.x,
         y: cp.y,
@@ -730,7 +769,33 @@
       if (atk.type === 'heavy' || atk.type === 'spin') {
         this.learnedHints[atk.kind] = true;
       }
-      if (cr.kind === 'ash') {
+      if (cr.kind === 'beatSeal') {
+        // Grand Rhythm Chord Seal: 1-hit shatter on DashStrike/Spin/Heavy, or 2 rhythmic light hits (never knocks player back!)
+        var powerBreak = atk.type === 'heavy' || atk.type === 'spin' || atk.kind === 'dashStrike';
+        cr.hp = powerBreak ? 0 : Math.max(0, (cr.hp || 1) - 1);
+        if (cr.hp <= 0) {
+          cr.broken = true;
+          cr.solid = false;
+          this.crystalsBroken++;
+          if (particles) {
+            particles.spawnRing(cx, cy, 12, 92, 0.36, '#ffe27a', 3.4);
+            particles.spawnBurst(cx, cy, 22, 120, 360, '#8cf8ff', 2.0, 4.4, 0.22, 0.48);
+          }
+          if (camera) camera.shake(5.2, 0.14);
+          player.onAttackHit(cr, 'heavy', camera, particles, callbacks);
+          if (callbacks && callbacks.onBeatSealHit) callbacks.onBeatSealHit(cr, true);
+          else if (callbacks && callbacks.onCrystalBreak) callbacks.onCrystalBreak(true);
+        } else {
+          cr.deflectTimer = 0.24;
+          if (particles) {
+            particles.spawnRing(cx, cy, 8, 52, 0.24, '#ffd2a1', 2.4);
+            particles.spawnBurst(cx, cy, 10, 80, 220, '#fff0a8', 1.6, 3.2, 0.16, 0.32);
+          }
+          if (camera) camera.shake(2.6, 0.08);
+          player.onAttackHit(cr, 'light', camera, particles, callbacks);
+          if (callbacks && callbacks.onBeatSealHit) callbacks.onBeatSealHit(cr, false);
+        }
+      } else if (cr.kind === 'ash') {
         if (player.element === 'fire') {
           cr.broken = true;
           cr.solid = false;
@@ -765,6 +830,54 @@
       }
     }
 
+    // Musical Beat Course interactive targets (beatTarget & beatStack) — hittable by ANY slash!
+    if (this.score) {
+      var targets = this.score.beatTargets;
+      if (targets) {
+        for (i = 0; i < targets.length; i++) {
+          var bt = targets[i];
+          if (bt.broken) continue;
+          if (Math.abs(bt.x - atk.cx) > span + atk.radius + bt.radius + 40) continue;
+          if (bt.lastHitAttackId === atk.id && bt.lastHitPulse === player.attackHitPulse) continue;
+          if (!cutHitsCircle(atk, bt.x, bt.y, bt.radius + 10)) continue;
+          bt.lastHitAttackId = atk.id;
+          bt.lastHitPulse = player.attackHitPulse;
+          bt.broken = true;
+          if (particles) {
+            particles.spawnRing(bt.x, bt.y, 8, 62, 0.28, '#8cf8ff', 2.8);
+            particles.spawnBurst(bt.x, bt.y, 14, 90, 280, '#ffe27a', 1.8, 3.6, 0.18, 0.38);
+          }
+          player.onAttackHit({ cx: bt.x, cy: bt.y }, atk.type, camera, particles, callbacks);
+          if (callbacks && callbacks.onBeatTargetHit) callbacks.onBeatTargetHit(bt);
+        }
+      }
+
+      var stacks = this.score.beatStacks;
+      if (stacks) {
+        for (i = 0; i < stacks.length; i++) {
+          var st = stacks[i];
+          for (var ti = 0; ti < st.tiers.length; ti++) {
+            var tier = st.tiers[ti];
+            if (tier.broken) continue;
+            if (Math.abs(tier.x - atk.cx) > span + atk.radius + tier.radius + 45) continue;
+            if (tier.lastHitAttackId === atk.id && tier.lastHitPulse === player.attackHitPulse) continue;
+            if (!cutHitsCircle(atk, tier.x, tier.y, tier.radius + 12)) continue;
+            tier.lastHitAttackId = atk.id;
+            tier.lastHitPulse = player.attackHitPulse;
+            tier.broken = true;
+            if (particles) {
+              var col = tier.finalTier ? '#ffe27a' : '#ff9ce3';
+              particles.spawnRing(tier.x, tier.y, 10, tier.finalTier ? 88 : 58, 0.32, col, tier.finalTier ? 3.4 : 2.5);
+              particles.spawnBurst(tier.x, tier.y, tier.finalTier ? 22 : 12, 100, 320, col, 1.8, 4.0, 0.18, 0.42);
+            }
+            player.onAttackHit({ cx: tier.x, cy: tier.y }, tier.finalTier ? 'heavy' : atk.type, camera, particles, callbacks);
+            if (callbacks && callbacks.onBeatStackHit) callbacks.onBeatStackHit(st, tier);
+            break; // One tier per swing for crisp BA-BA-BAAA cadence!
+          }
+        }
+      }
+    }
+
     var auto = player.autoPogo && atk.kind === 'air' && !player.onGround;
     var downHeavy = atk.kind === 'heavy' && atk.aimY > 0 && !player.onGround;
     if (!auto && !downHeavy && atk.type !== 'pogo') return;
@@ -782,9 +895,9 @@
       po.state = 'recharging';
       po.timer = 0;
       po.pulse = 1.0;
-      if (particles) particles.spawnBubblePop(po.x, po.y, '#7cfaff');
+      if (particles) particles.spawnBubblePop(po.x, po.y, po.isBeatDrum ? '#ffe27a' : '#7cfaff');
       player.onAttackHit(po, 'pogo', camera, particles, callbacks);
-      if (callbacks && callbacks.onPogoOrb) callbacks.onPogoOrb();
+      if (callbacks && callbacks.onPogoOrb) callbacks.onPogoOrb(po);
       break;
     }
   };

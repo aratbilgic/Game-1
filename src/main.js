@@ -53,7 +53,7 @@
   function start() {
     var game = window.Game;
     if (!game.Config || !game.Input || !game.AudioEngine || !game.AudioEngine.prototype.setSuspended ||
-        !game.Particles || !game.Camera ||
+        !game.RhythmAudio || !game.Particles || !game.Camera ||
         !game.Level || !game.Level.prototype.resetEncounters || !game.Player ||
         !game.Player.prototype.extendChain || !game.Renderer || !document.getElementById('pauseMenu')) {
       var retry = document.getElementById('startBtn');
@@ -68,10 +68,12 @@
 
     var input = new window.Game.Input(canvas);
     var audio = new window.Game.AudioEngine();
+    var rhythmAudio = new window.Game.RhythmAudio(audio);
     var particles = new window.Game.Particles();
     var slashVfx = window.Game.SlashVfx ? new window.Game.SlashVfx() : null;
     var camera = new window.Game.Camera();
-    var level = new window.Game.Level();
+    var level = new window.Game.Level(true);
+    cfg.CAMERA_BOUNDS = level.bounds;
     var player = new window.Game.Player(level.spawn.x, level.spawn.y);
     var renderer = new window.Game.Renderer(canvas);
 
@@ -79,6 +81,10 @@
     var pauseMenu = document.getElementById('pauseMenu');
     var pauseBtn = document.getElementById('pauseBtn');
     var pauseSound = document.getElementById('pauseSound');
+    var rhythmGuideToggle = document.getElementById('rhythmGuideToggle');
+    var offsetMinus = document.getElementById('offsetMinus');
+    var offsetPlus = document.getElementById('offsetPlus');
+    var offsetVal = document.getElementById('offsetVal');
     var pausedAt = 0;
     var titleOverlay = document.getElementById('titleOverlay');
     var endOverlay = document.getElementById('endOverlay');
@@ -91,6 +97,8 @@
     var endFallsEl = document.getElementById('endFalls');
     var endBestEl = document.getElementById('endBest');
     var endCrystalsEl = document.getElementById('endCrystals');
+    var endRhythmRow = document.getElementById('endRhythmRow');
+    var endRhythmStat = document.getElementById('endRhythmStat');
     var newRecordBadge = document.getElementById('newRecordBadge');
 
     camera.setViewport(renderer.width, renderer.height);
@@ -99,6 +107,7 @@
     var state = {
       mode: 'title', // 'title' | 'playing' | 'completed'
       level: level,
+      rhythm: new game.Rhythm(audio, rhythmAudio),
       player: player,
       camera: camera,
       particles: particles,
@@ -144,24 +153,63 @@
 
     var callbacks = {
       onHitstop: function (duration) {
+        if (level.score) return;
         hitstopTimer = Math.max(hitstopTimer, duration);
       },
       onJump: function (isWall) {
-        audio.playJump(isWall);
+        var air = !isWall && !player.doubleJumpAvailable;
+        var feet = player.y + player.h;
+        var center = player.x + player.w / 2;
+        if (isWall) {
+          particles.cloud('propulsion', center + player.lastWallDir * player.w / 2,
+            feet - player.h / 2, 86, 0.32, player.lastWallDir > 0 ? Math.PI : 0, 0.82);
+        } else {
+          particles.cloud(air ? 'ring' : 'jump', center, feet, air ? 97 : 112, 0.38, 0, air ? 0.63 : 0.85);
+        }
+        audio.playJump(isWall, air);
+        if (level.score) state.rhythm.onAction('jump', state);
       },
       onStep: function () {
-        audio.playStep();
+        var running = Math.abs(player.vx) > 250 && !player.dashTimer;
+        if (running && !state.lowEffects) {
+          particles.cloud('landing', player.x + player.w / 2 - Math.sign(player.vx) * 9,
+            player.y + player.h, 49, 0.24, 0, 0.46);
+        }
+        audio.playStep(running);
       },
       onLand: function (impact) {
+        particles.cloud('landing', player.x + player.w / 2, player.y + player.h,
+          72 + impact * 118, 0.27 + impact * 0.22, 0, 0.48 + impact * 0.42);
         audio.playLand(impact);
       },
       onDash: function () {
         if (slashVfx) slashVfx.clear();
+        var c = player.getCenter();
+        particles.cloud('dash', c.x + 35 * player.dashDir, c.y + 35 * player.dashY,
+          191, 0.35, Math.atan2(player.dashY, player.dashDir), 0.88);
         audio.playDash();
+        if (level.score) state.rhythm.onAction('dash', state);
       },
       onBashRelease: function (comboIndex) {
         level.learnedHints.bash = true;
+        var c = player.getCenter();
+        particles.cloud('propulsion', c.x, c.y, 160, 0.4, Math.atan2(player.vy, player.vx), 0.85);
         audio.playBashRelease(comboIndex);
+        if (level.score && level.orbs) {
+          for (var oi = 0; oi < level.orbs.length; oi++) {
+            var orb = level.orbs[oi];
+            if (orb.isBeatOrb && orb.state === 'recoil' && orb.timer < 0.05) {
+              state.rhythm.onAction('beatOrb', state, {
+                x: orb.homeX,
+                y: orb.homeY,
+                targetTick: orb.beatTick,
+                step: orb.step,
+                palette: orb.palette
+              });
+              break;
+            }
+          }
+        }
       },
       onCrumbleStart: function () {
         audio.playCrumbleStart();
@@ -196,9 +244,86 @@
       onSealDeflect: function () {
         audio.playSealDeflect();
       },
-      onPogoOrb: function () {
+      onPogoOrb: function (po) {
         level.learnedHints.pogo = true;
         audio.playPogoOrb();
+        if (level.score && po && po.isBeatDrum) {
+          state.rhythm.onAction('beatDrum', state, {
+            x: po.x,
+            y: po.y,
+            targetTick: po.beatTick,
+            step: po.step,
+            palette: po.palette
+          });
+        }
+      },
+      onBeatTargetHit: function (bt) {
+        if (level.score && bt) {
+          state.rhythm.onAction('beatTarget', state, {
+            x: bt.x,
+            y: bt.y,
+            targetTick: bt.tick,
+            step: bt.step,
+            palette: bt.palette,
+            noteIdx: bt.noteIdx
+          });
+        }
+      },
+      onBeatStackHit: function (st, tier) {
+        if (level.score && st && tier) {
+          state.rhythm.onAction('beatStack', state, {
+            x: tier.x,
+            y: tier.y,
+            targetTick: tier.tick,
+            step: tier.step,
+            palette: st.palette,
+            tier: tier.tier,
+            finalTier: tier.finalTier
+          });
+        }
+      },
+      onBeatSealHit: function (cr, broken) {
+        if (level.score && cr) {
+          state.rhythm.onAction('beatSeal', state, {
+            x: cr.x + cr.w * 0.5,
+            y: cr.y + cr.h * 0.5,
+            targetTick: cr.beatTick,
+            step: cr.step,
+            palette: cr.palette,
+            broken: broken
+          });
+        }
+      },
+      onRhythmEnemyHit: function (enemy, attack) {
+        if (!level.score || !enemy) return null;
+        var ev = null;
+        if (enemy.kind !== 'boss' && level.score.events) {
+          var eIdx = level.enemies.indexOf(enemy);
+          for (var ei = 0; ei < level.score.events.length; ei++) {
+            if (level.score.events[ei].enemy === eIdx) {
+              ev = level.score.events[ei];
+              break;
+            }
+          }
+        }
+        var res = state.rhythm.onAction(enemy.kind === 'boss' ? 'boss' : 'enemy', state, {
+          x: enemy.x,
+          y: enemy.y,
+          targetTick: enemy.kind === 'boss' ? null : (ev ? ev.tick : null),
+          step: ev ? ev.step : undefined,
+          palette: ev ? ev.palette : undefined
+        });
+        if (res && (res.judgment === 'perfect' || res.judgment === 'good')) {
+          var perfect = res.judgment === 'perfect';
+          audio.setHitTempo(perfect ? 1.06 : 1.03);
+          particles.cloud('impact', enemy.x, enemy.y, perfect ? 154 : 113, 0.32, 0, 1);
+        }
+        return {
+          bonusDamage: res && res.bonusDamage ? res.bonusDamage * (attack ? attack.damage : 1) : 0
+        };
+      },
+      getRhythmBeatInfo: function () {
+        return state.rhythm.getBeatInfo();
       },
       onElementAbsorb: function (element) {
         audio.playElementAbsorb(element);
@@ -229,7 +354,19 @@
       audio.unlock();
     }
 
-    function resetCourse(fireTrial) {
+    function resetCourse(fireTrial, musical) {
+      if (fireTrial) musical = false;
+      if (musical !== undefined && musical !== !!level.score) {
+        level = state.level = new game.Level(musical);
+      }
+      var suffix = level.score ? '_music1' : '';
+      BEST_TIME_KEY = 'aether_leap_best_time_v2' + suffix;
+      GHOST_KEY = 'aether_leap_ghost_v3' + suffix;
+      state.bestTime = loadBestTime();
+      bestFrames = loadGhost(state.bestTime);
+      state.rhythm.reset();
+      if (!level.score) state.rhythm.deactivate();
+      else state.rhythm.setSuspended(false);
       state.fireTrial = fireTrial === true;
       input.fireTrialPressed = false;
       pauseBtn.hidden = false;
@@ -254,6 +391,7 @@
       runStartedAt = performance.now();
       state.finishTime = 0;
       state.falls = 0;
+      state.acidHit = false;
       state.completed = false;
       state.fadeAlpha = 0;
       respawnState = 'none';
@@ -266,7 +404,8 @@
       audio.setFlying(false);
       audio.setChargeState('', 0, 0, false, player.element);
       currentBiome = level.getBiomeIndex(player.x + player.w * 0.5);
-      audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
+      if (!level.score) audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
+      if (level.score && state.mode === 'playing') audio.restartRhythmTrack(0);
       if (state.fireTrial) renderer.showBiomeBanner('KOR TAPINAĞI', 'Deneme · Rekor kaydedilmez');
       else renderer.showBiomeBanner(level.biomes[0].name, level.biomes[0].sub);
       endOverlay.classList.add('hidden');
@@ -279,13 +418,13 @@
       resetCourse(true);
     }
 
-    function beginPlay() {
+    function beginPlay(classic) {
       unlockAudio();
       audio.playStartChime();
       if (state.mode === 'title') {
         titleOverlay.classList.add('hidden');
         state.mode = 'playing';
-        resetCourse();
+        resetCourse(false, classic !== true);
       } else {
         state.mode = 'playing';
         resetCourse();
@@ -299,6 +438,26 @@
       if (prevElement === 'fire') player.setElement('fire');
       level.resetOrbs();
       level.resetEncounters();
+      if (level.score) {
+        if (game.BeatCourse && game.BeatCourse.resetEntities) {
+          game.BeatCourse.resetEntities(level, cp.x - 40);
+        }
+        // Restore any beatSeal gates ahead of this checkpoint so section climax replays cleanly
+        for (var ci = 0; ci < level.crystals.length; ci++) {
+          var cr = level.crystals[ci];
+          if (cr.kind === 'beatSeal' && cr.x >= cp.x - 40) {
+            cr.broken = false;
+            cr.solid = true;
+            cr.hp = cr.maxHp || 2;
+            cr.deflectTimer = 0;
+            cr.flash = 0;
+          }
+        }
+        state.rhythm.resetForCheckpoint(level.getBiomeIndex(cp.x));
+        audio.restartRhythmTrack(level.getPaletteIndex(cp.x));
+        state.rhythm.setSuspended(false);
+        state.rhythm.update(state);
+      }
       particles.clear();
       if (slashVfx) slashVfx.clear();
       camera.snapTo(player.x + player.w * 0.5, player.y + player.h * 0.5, 1);
@@ -343,6 +502,7 @@
         ) {
           state.completed = true;
           state.mode = 'completed';
+          state.rhythm.deactivate();
           player.cancelCharge();
           audio.setChargeState('', 0, 0, false, player.element);
           pauseBtn.hidden = true;
@@ -375,7 +535,18 @@
           endFallsEl.textContent = String(state.falls);
           endBestEl.textContent = state.bestTime !== null ? formatTime(state.bestTime) : '—';
           if (endCrystalsEl) {
-            endCrystalsEl.textContent = level.crystalsBroken + '/' + level.totalCrystals;
+            document.getElementById('courseStat').textContent = level.score ? 'BÖLGE' : 'KIRILAN MÜHÜR';
+            endCrystalsEl.textContent = level.score ? '10/10' : level.crystalsBroken + '/' + level.totalCrystals;
+          }
+          if (endRhythmRow && endRhythmStat) {
+            if (level.score) {
+              var roman = ['TEMEL', 'KATMAN I', 'KATMAN II', 'KATMAN III', 'KATMAN IV'];
+              var maxLv = state.rhythm.getMaxGrooveLevel();
+              endRhythmStat.textContent = '%' + state.rhythm.getSyncPercent() + ' · ' + (roman[maxLv] || 'TEMEL');
+              endRhythmRow.classList.remove('hidden');
+            } else {
+              endRhythmRow.classList.add('hidden');
+            }
           }
           newRecordBadge.classList.toggle('hidden', !isNewRecord);
           endOverlay.classList.remove('hidden');
@@ -387,6 +558,27 @@
       player.cancelCharge();
       audio.setChargeState('', 0, 0, false, player.element);
       input.consumeStepFlags();
+      state.rhythm.setSuspended(true);
+    });
+
+    window.addEventListener('focus', function () {
+      lastTime = performance.now();
+      if (state.mode === 'playing' && !pauseMenu.open && !document.hidden && respawnState !== 'fadeOut' && level.score) {
+        state.rhythm.setSuspended(false);
+      }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        state.rhythm.setSuspended(true);
+        if (state.mode === 'playing' && !pauseMenu.open) audio.setSuspended(true);
+      } else {
+        lastTime = performance.now();
+        if (state.mode === 'playing' && !pauseMenu.open) {
+          audio.setSuspended(false);
+          if (level.score && respawnState !== 'fadeOut') state.rhythm.setSuspended(false);
+        }
+      }
     });
 
     function togglePause() {
@@ -406,10 +598,12 @@
         runStartedAt += lastTime - pausedAt;
         pauseBtn.blur();
         audio.setSuspended(false);
+        if (level.score && respawnState !== 'fadeOut') state.rhythm.setSuspended(false);
       } else {
         pausedAt = performance.now();
         showPage(root);
         audio.setSuspended(true);
+        state.rhythm.setSuspended(true);
       }
     }
 
@@ -441,6 +635,31 @@
     document.getElementById('effectsToggle').addEventListener('change', function () {
       state.lowEffects = !this.checked;
     });
+    function syncRhythmSettingsUi() {
+      if (rhythmGuideToggle) rhythmGuideToggle.checked = rhythmAudio.isMetronomeEnabled();
+      if (offsetVal) {
+        var ms = rhythmAudio.getAudioOffsetMs();
+        offsetVal.textContent = (ms > 0 ? '+' : '') + ms + ' ms';
+      }
+    }
+    if (rhythmGuideToggle) {
+      rhythmGuideToggle.addEventListener('change', function () {
+        rhythmAudio.setMetronomeEnabled(this.checked);
+      });
+    }
+    if (offsetMinus) {
+      offsetMinus.addEventListener('click', function () {
+        rhythmAudio.setAudioOffsetMs(rhythmAudio.getAudioOffsetMs() - 10);
+        syncRhythmSettingsUi();
+      });
+    }
+    if (offsetPlus) {
+      offsetPlus.addEventListener('click', function () {
+        rhythmAudio.setAudioOffsetMs(rhythmAudio.getAudioOffsetMs() + 10);
+        syncRhythmSettingsUi();
+      });
+    }
+    syncRhythmSettingsUi();
     var root = document.getElementById('pauseRoot');
     var opener;
     function showPage(page) {
@@ -476,7 +695,9 @@
     document.querySelectorAll('[data-home]').forEach(function (button) {
       button.onclick = function () {
         if (pauseMenu.open) togglePause();
-        resetCourse();
+        resetCourse(false, true);
+        state.rhythm.deactivate();
+        audio.leaveCourse();
         state.mode = 'title';
         pauseBtn.hidden = true;
         titleOverlay.classList.remove('hidden');
@@ -529,6 +750,7 @@
     // Event bindings
     syncMuteUi();
     startBtn.addEventListener('click', beginPlay);
+    document.getElementById('classicBtn').onclick = function () { beginPlay(true); };
     restartBtn.addEventListener('click', beginPlay);
     muteBtn.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -557,7 +779,8 @@
       var rawDt = (now - lastTime) / 1000;
       lastTime = now;
       if (rawDt < 0) rawDt = 0;
-      if (rawDt > cfg.MAX_FRAME_DT) rawDt = cfg.MAX_FRAME_DT;
+      // Catch up to the audio clock after a slow render without changing the physics step.
+      rawDt = Math.min(rawDt, level.score && state.mode === 'playing' ? .125 : cfg.MAX_FRAME_DT);
 
       if (pauseMenu.open) {
         requestAnimationFrame(frame);
@@ -621,6 +844,7 @@
       // Respawn fade-out / fade-in state machine
       if (respawnState === 'fadeOut') {
         respawnTimer += rawDt;
+        if (state.acidHit) particles.update(rawDt);
         state.fadeAlpha = Math.min(1, respawnTimer / cfg.RESPAWN_FADE_OUT);
         if (respawnTimer >= cfg.RESPAWN_FADE_OUT) {
           respawnAtCheckpoint();
@@ -666,11 +890,11 @@
       audio.setBulletTime(player.bashing);
 
       var timeScale = player.bashing ? cfg.BASH_TIME_SCALE : 1;
-      var scaledDt = rawDt * timeScale;
+      var scaledDt = rawDt * timeScale * (level.score ? audio.hitTempo() : 1);
 
       // Fixed-timestep simulation
       accumulator += hitstopTimer > 0 ? 0 : scaledDt;
-      var stepped = false;
+      var stepped = false, acid = null;
       while (accumulator >= cfg.FIXED_DT) {
         state.time += cfg.FIXED_DT;
         level.update(cfg.FIXED_DT, state.time, particles, callbacks, player);
@@ -680,19 +904,20 @@
         level.updateEncounters(cfg.FIXED_DT, player, camera, particles, callbacks);
         particles.update(cfg.FIXED_DT);
         if (slashVfx) slashVfx.update(cfg.FIXED_DT);
-        var curKillY = level.getKillY ? level.getKillY(player.x + player.w * 0.5) : level.killY;
-        if (!player.hitHazard && player.y <= curKillY) checkCheckpointsAndGoal();
+        acid = level.acidContact(player);
+        if (!player.hitHazard && !acid) checkCheckpointsAndGoal();
 
         // Consume latched edge inputs once processed by a physics step
         input.consumeStepFlags();
         stepped = true;
         accumulator -= cfg.FIXED_DT;
-        if (hitstopTimer > 0 || state.completed || player.hitHazard || player.y > curKillY) {
+        if (hitstopTimer > 0 || state.completed || player.hitHazard || acid) {
           accumulator = 0;
           break;
         }
       }
 
+      if (level.score && stepped && !state.completed) state.rhythm.update(state);
       audio.setWallSliding(player.wallSliding && !player.bashing);
       audio.setUpdraft(player.inUpdraft && !player.bashing);
       audio.setFlying(player.flying && !player.bashing);
@@ -730,7 +955,7 @@
       var bIdx = level.getBiomeIndex(player.x + player.w * 0.5);
       if (bIdx !== currentBiome) {
         currentBiome = bIdx;
-        audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
+        if (!level.score) audio.setBiome(level.getPaletteIndex(player.x + player.w * 0.5));
         var bInfo = level.biomes[bIdx];
         if (bInfo) {
           renderer.showBiomeBanner(bInfo.name, bInfo.sub);
@@ -744,9 +969,13 @@
         input.mouseMoved = false;
       }
 
-      // Trigger 0.25s fade respawn on falling into abyss OR touching thorny brambles
-      var fallKillY = level.getKillY ? level.getKillY(player.x + player.w * 0.5) : level.killY;
-      if (!state.completed && (player.y > fallKillY || player.hitHazard)) {
+      // Resolve the same fixed-step contact that stopped checkpoint processing.
+      if (!state.completed && (acid || player.hitHazard)) {
+        state.acidHit = !!acid;
+        if (acid) {
+          var splashX = player.x + player.w * 0.5;
+          particles.spawnBurst(splashX, acid.y, state.lowEffects ? 6 : 22, 60, 240, '#d6fa83', 2, 5, 0.16, 0.32);
+        }
         player.bashing = false;
         player.bashOrb = null;
         player.hitHazard = false;
@@ -758,6 +987,7 @@
         player.cancelCharge();
         audio.setChargeState('', 0, 0, false, player.element);
         audio.playRespawn();
+        state.rhythm.setSuspended(true);
         respawnState = 'fadeOut';
         respawnTimer = 0;
       }

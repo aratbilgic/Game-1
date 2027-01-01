@@ -2,12 +2,24 @@
   window.Game = window.Game || {};
 
   function Particles() {
+    this.clouds = [];
+    this.cloudSheets = {};
+    if (typeof Image !== 'undefined') {
+      for (var name of ['dash', 'jump', 'landing', 'propulsion', 'ring']) {
+        var sheet = new Image();
+        sheet.src = 'assets/vfx/dust/' + name + '.png?v=90';
+        this.cloudSheets[name] = sheet;
+      }
+      this.cloudSheets.impact = new Image();
+      this.cloudSheets.impact.src = 'assets/vfx/dust/impact.jpg?v=91';
+    }
     this.dots = [];
     this.rings = [];
     this.afterimages = [];
   }
 
   Particles.prototype.clear = function () {
+    this.clouds.length = 0;
     this.dots.length = 0;
     this.rings.length = 0;
     this.afterimages.length = 0;
@@ -128,7 +140,40 @@
     });
   };
 
+  // World anchors stay at the contact point while the player moves away.
+  Particles.prototype.cloud = function (name, x, y, size, duration, angle, opacity) {
+    if (this.clouds.length >= 8) this.clouds.shift();
+    this.clouds.push({ name: name, x: x, y: y, size: size, duration: duration,
+      angle: angle || 0, opacity: opacity, age: 0 });
+  };
+
+  Particles.prototype.drawClouds = function (ctx, low) {
+    for (var c of this.clouds) {
+      var sheet = this.cloudSheets[c.name];
+      if (!sheet || !sheet.complete || !sheet.naturalWidth) continue;
+      var t = c.age / c.duration;
+      var impact = c.name === 'impact';
+      var cols = impact ? 4 : 5;
+      var cell = sheet.naturalWidth / cols;
+      var frame = Math.floor(t * (impact ? 16 : 30));
+      var foot = c.name === 'jump' ? 0.73 : c.name === 'landing' ? 0.69 : 0.5;
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.angle);
+      ctx.globalAlpha *= c.opacity * (low ? 0.6 : 1) * Math.min(1, 2 * (1 - t));
+      if (impact) ctx.globalCompositeOperation = 'screen';
+      ctx.drawImage(sheet, frame % cols * cell, Math.floor(frame / cols) * cell, cell, cell,
+        -c.size / 2, -c.size * foot, c.size, c.size);
+      ctx.restore();
+    }
+  };
+
   Particles.prototype.update = function (dt) {
+    for (var k = this.clouds.length - 1; k >= 0; k--) {
+      var cloud = this.clouds[k];
+      cloud.age += dt;
+      if (cloud.age >= cloud.duration) this.clouds.splice(k, 1);
+    }
     var i;
     for (i = this.dots.length - 1; i >= 0; i--) {
       var d = this.dots[i];

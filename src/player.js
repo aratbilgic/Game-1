@@ -500,12 +500,13 @@
 
         if (moveX !== 0) {
           this.facing = moveX;
-          var bonus = Math.min(cfg.CHAIN_MAX_BONUS, Math.max(0, this.chain - 1) * cfg.CHAIN_SPEED_STEP);
+          var bonus = level.score ? 0 : Math.min(cfg.CHAIN_MAX_BONUS, Math.max(0, this.chain - 1) * cfg.CHAIN_SPEED_STEP);
           var targetVx = moveX * (cfg.RUN_SPEED + bonus);
           var accel = this.onGround ? cfg.GROUND_ACCEL : cfg.AIR_ACCEL;
           // Steering back into the wall just left is the most heavily weakened
           var ctrl = moveX === this.wallControlDir ? ctrlToward : ctrlOther;
 
+          if (level.score && moveX > 0) this.vx = targetVx;
           // Preserve excess momentum from Bash/Dash if moving in same direction
           if (
             !this.onGround &&
@@ -587,7 +588,7 @@
       // Variable jump height cut
       if (
         !this.bashing &&
-        !this.jumpCutApplied &&
+        !level.score && !this.jumpCutApplied &&
         (input.jumpReleased || !input.isJumpHeld()) &&
         this.vy < -180 &&
         this.bashMomentumTimer <= 0

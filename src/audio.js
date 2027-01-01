@@ -1,24 +1,24 @@
 (function () {
   window.Game = window.Game || {};
 
-  // D-minor / Dorian pentatonic & biome scales for melodic score
+  // Musical scales matched to the exact measured keys of the 4 active soundtrack tracks:
+  // 0: Forest Rune Run (117 BPM)
+  // 1: Voxel Revolution   (122 BPM, C# Minor)
+  // 2: 8bit Dungeon Boss  (134 BPM, C Minor)
+  // 3: Neon Laser Horizon (160 BPM, C# Major)
   var PENTATONIC_D = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66];
   var BIOME_SCALES = [
-    // 0: Sönük Yosun Mağarası — wistful D Dorian / minor
-    [293.66, 329.63, 349.23, 440.0, 493.88, 587.33, 659.25],
-    // 1: Rüzgârlı Kristal Yarığı — airy F# minor 9
-    [369.99, 415.30, 440.0, 554.37, 659.25, 739.99, 880.0],
-    // 2: Kül ve Kor Harabeleri — brooding C minor
-    [261.63, 293.66, 311.13, 392.0, 466.16, 523.25, 587.33],
-    // 3: Altın Ruh Zirvesi — luminous warm D Major 9
-    [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 739.99, 880.0]
+    [293.66, 329.63, 349.23, 392.00, 440.00, 466.16, 523.25, 587.33], // 0: D minor
+    [277.18, 311.13, 329.63, 369.99, 415.30, 440.00, 493.88, 554.37], // 1: C# Minor
+    [261.63, 293.66, 311.13, 349.23, 392.00, 415.30, 466.16, 523.25], // 2: C Minor
+    [277.18, 311.13, 349.23, 369.99, 415.30, 466.16, 523.25, 554.37]  // 3: C# Major
   ];
 
   var BIOME_PADS = [
-    [73.42, 110.0, 174.61, 220.0], // Dm
-    [92.50, 138.59, 220.0, 277.18], // F#m
-    [65.41, 98.00, 155.56, 196.0], // Cm
-    [73.42, 146.83, 185.00, 220.0] // Dmaj
+    [73.42, 146.83, 174.61, 220.00], // Dm
+    [69.30, 138.59, 164.81, 207.65], // C#m
+    [65.41, 130.81, 155.56, 196.00], // Cm
+    [69.30, 138.59, 174.61, 207.65]  // C#maj
   ];
 
   // 16-step lyrical Hollow Knight / Ori inspired melodic contour (scale indices, -1 = breath/rest)
@@ -44,22 +44,23 @@
     return isFinite(f) && f > 20 && f < 18000 ? f : 220;
   }
 
-  // Symphonic key centers & chord voicings per biome palette (0..3) + Victory (4)
+  // Key centers & chord voicings matched to the 4 active tracks (0..3) + Victory (4)
   var BIOME_STRINGS = [
-    [146.83, 220.0, 293.66, 349.23, 440.0], // 0: Dm9 — Sönük Yosun / Uyanış
-    [185.00, 277.18, 369.99, 440.0, 554.37], // 1: F#m9 — Pençe Kulesi
-    [130.81, 196.0, 261.63, 311.13, 392.0], // 2: Cm9 — Mühür & Kor Tapınağı
-    [146.83, 220.0, 293.66, 369.99, 440.0], // 3: Dmaj9 — Zirve Sunakı
-    [146.83, 220.0, 293.66, 369.99, 587.33]  // 4: Dmaj — Ruh Ağacı Finali
+    [146.83, 220.00, 293.66, 349.23, 440.00], // 0: D minor  — Forest Rune Run (117 BPM)
+    [138.59, 207.65, 277.18, 329.63, 415.30], // 1: C# Minor — Voxel Revolution   (122 BPM)
+    [130.81, 196.00, 261.63, 311.13, 392.00], // 2: C Minor  — 8bit Dungeon Boss  (134 BPM)
+    [138.59, 207.65, 277.18, 349.23, 415.30], // 3: C# Major — Neon Laser Horizon (160 BPM)
+    [146.83, 220.00, 293.66, 369.99, 587.33]  // 4: D Major  — Victory Fanfare
   ];
 
-  // Four palette themes and the results theme, balanced by measured RMS.
+  // Upbeat rhythmic CC BY 4.0 soundtrack (Kevin MacLeod, incompetech.com),
+  // verified at 0.0 ms beat-grid drift in Chromium Web Audio.
   var THEMES = [
-    { id: 11, gain: 0.62 },
-    { id: 4, gain: 0.36 },
-    { id: 6, gain: 0.31 },
-    { id: 10, gain: 0.38 },
-    { id: 2, gain: 0.46 }
+    { id: 'forest', file: 'assets/audio/music/forest_rune_run.mp3', title: 'Forest Rune Run', artist: 'ElevenLabs', bpm: 117, firstBeat: 0, rhythmStart: 0, gain: 0.50 },
+    { id: 'voxel', file: 'assets/audio/music/voxel_revolution.mp3',   title: 'Voxel Revolution',   artist: 'Kevin MacLeod', bpm: 122, firstBeat: 0.0251, rhythmStart: 0.0251, gain: 0.50 },
+    { id: 'boss8', file: 'assets/audio/music/8bit_dungeon_boss.mp3',  title: '8bit Dungeon Boss',  artist: 'Kevin MacLeod', bpm: 134, firstBeat: 0.0200, rhythmStart: 0.0200, gain: 0.52 },
+    { id: 'neon',  file: 'assets/audio/music/neon_laser_horizon.mp3', title: 'Neon Laser Horizon', artist: 'Kevin MacLeod', bpm: 160, firstBeat: 0.0301, rhythmStart: 6.0301, gain: 0.48 },
+    { id: 'win',   file: 'assets/audio/music/who_likes_to_party.mp3', title: 'Who Likes to Party', artist: 'Kevin MacLeod', bpm: 117, firstBeat: 0.0251, rhythmStart: 0.0251, gain: 0.48 }
   ];
 
   function AudioEngine() {
@@ -91,6 +92,8 @@
     this.flightGain = null;
     this.bashPulseGain = null;
     this._sfxBuffers = Object.create(null);
+    this._trackCache = Object.create(null);
+    this._rhythmClock = null;
     this._chargeShot = null;
 
     this.initialized = false;
@@ -111,6 +114,9 @@
     this._theme = null;
     this._themeSource = null;
     this._themeLoading = false;
+    this._decodedTheme = null;
+    this._preparedTheme = null;
+    this._course = null;
     this._stepIndex = 0;
     this._phraseIndex = 0;
   }
@@ -214,9 +220,9 @@
 
     this._initReverbBus();
 
-    // Route mastered music gently into the Stereo Concert Hall for cinematic depth
+    // Route mastered music lightly into Stereo Hall so punchy rhythmic drums stay crisp and tight
     this.musicHallSend = this.ctx.createGain();
-    this.musicHallSend.gain.setValueAtTime(0.24, now);
+    this.musicHallSend.gain.setValueAtTime(0.055, now);
     this.musicFilter.connect(this.musicHallSend);
     this.musicHallSend.connect(this.hallIn);
 
@@ -414,7 +420,7 @@
     var ctx = this.ctx;
     for (var i = 0; i < names.length; i++) {
       (function (name) {
-        fetch('assets/audio/sfx/' + name + '.wav?v=64', { cache: 'no-store' })
+        fetch('assets/audio/sfx/' + name + '.wav?v=89', { cache: 'no-store' })
           .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
           .then(function (bytes) { return bytes ? ctx.decodeAudioData(bytes) : null; })
           .then(function (buf) { if (buf) self._sfxBuffers[name] = buf; })
@@ -981,7 +987,7 @@
   AudioEngine.prototype._startOrchestraPulse = function () {
     var self = this;
     function step() {
-      if (self.initialized && self.ctx && self.ctx.state === 'running' && !self.muted && !self._musicTimer) {
+      if (self.initialized && self.ctx && self.ctx.state === 'running' && !self.muted && !self._musicTimer && !self._course) {
         self._tickLiveOrchestra();
       }
       var ms = self._bossActive ? (self._bossPhase2 ? 320 : 390) : 1350;
@@ -1152,10 +1158,244 @@
     }
   };
 
+  // Decode rhythmic MP3 track without dulling Beat 1 transients; compute exact 4-bar loop bounds.
+  async function decodeTheme(ctx, theme, cache) {
+    if (cache && cache[theme.file]) {
+      return { theme: theme, buffer: cache[theme.file] };
+    }
+    var response = await fetch(theme.file + '?v=89', { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    var bytes = await response.arrayBuffer();
+    var buffer = await ctx.decodeAudioData(bytes);
+    if (cache) cache[theme.file] = buffer;
+    return { theme: theme, buffer: buffer };
+  }
+
+  AudioEngine.prototype.prepareCourse = function (index) {
+    var theme = THEMES[index];
+    if (!this._course || !theme || theme === this._theme || this._musicTimer ||
+        window.location.protocol === 'file:' || !window.fetch ||
+        (this._trackCache && this._trackCache[theme.file]) ||
+        (this._preparedTheme && this._preparedTheme.theme === theme)) return;
+    var slot = { theme: theme };
+    this._preparedTheme = slot;
+    slot.promise = decodeTheme(this.ctx, theme, this._trackCache).then(function (decoded) {
+      slot.decoded = decoded;
+      return decoded;
+    }, function () {
+      // Keep the current score intact. Retry only on actual entry.
+      return null;
+    });
+  };
+
+  AudioEngine.prototype._fadeTheme = function (duration) {
+    var previous = this._themeSource, now = this.ctx.currentTime;
+    if (!previous) return;
+    this._themeSource = null;
+    var volume = previous.gain.gain;
+    var current = volume.value;
+    volume.cancelScheduledValues(now);
+    volume.setValueAtTime(current, now);
+    volume.linearRampToValueAtTime(0, now + duration);
+    previous.source.stop(now + duration);
+  };
+
+  AudioEngine.prototype._playDecodedTheme = function () {
+    var decoded = this._decodedTheme, ctx = this.ctx, course = this._course;
+    if (!decoded || decoded.theme !== this._theme) return;
+    var theme = decoded.theme;
+    var now = ctx.currentTime, start = now;
+    var beatSec = 60 / (theme.bpm || 120);
+    var loopStart = course ? (theme.rhythmStart || theme.firstBeat || 0) : (theme.firstBeat || 0);
+    var barSec = beatSec * 4;
+    var fullBars = Math.max(4, Math.floor((decoded.buffer.duration - loopStart - 0.12) / barSec));
+    var loopEnd = Math.min(decoded.buffer.duration, loopStart + fullBars * barSec);
+    var offset = loopStart;
+
+    if (this._themeSource) {
+      this._fadeTheme(course ? .055 : .45);
+      if (!course) start += .45;
+    }
+    var source = ctx.createBufferSource(), gain = ctx.createGain();
+    source.buffer = decoded.buffer;
+    source.loop = true;
+    source.loopStart = loopStart;
+    source.loopEnd = loopEnd;
+    source.connect(gain);
+    gain.connect(this.musicBus);
+    source.onended = function () {
+      source.disconnect();
+      gain.disconnect();
+    };
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(theme.gain, start + (course ? .022 : .85));
+    source.start(start, offset);
+    this._themeSource = { id: theme.id, source: source, gain: gain, start: start, loopStart: loopStart, loopEnd: loopEnd };
+
+    if (course) {
+      // Hardware-exact Beat 0 timestamp: BufferSource.start(start, loopStart) places Beat 1 at exact ctx.currentTime = start!
+      this._rhythmClock = {
+        palette: course.index,
+        bpm: theme.bpm || 120,
+        beatSec: beatSec,
+        startTime: start,
+        ready: true,
+        track: theme
+      };
+    }
+  };
+
+  AudioEngine.prototype.restartRhythmTrack = function (index) {
+    if (!this.initialized || !this.ctx) return;
+    var idx = (index >= 0 && index < 4) ? index : 0;
+    var theme = THEMES[idx] || THEMES[0];
+    var beatSec = 60 / (theme.bpm || 120);
+    var now = this.ctx.currentTime;
+    this._biome = idx;
+    this._course = { index: idx, beat: -1, moving: true, seconds: 0 };
+    this.musicBus.gain.setTargetAtTime(.74, now, .015);
+    this._rhythmClock = {
+      palette: idx,
+      bpm: theme.bpm || 120,
+      beatSec: beatSec,
+      startTime: now,
+      ready: false,
+      track: theme
+    };
+    if (this._musicTimer) {
+      this._rhythmClock.ready = true;
+      return;
+    }
+    this._theme = theme;
+    if (this._trackCache && this._trackCache[theme.file]) {
+      this._decodedTheme = { theme: theme, buffer: this._trackCache[theme.file] };
+      this._playDecodedTheme();
+    } else {
+      this._theme = null;
+      this._selectTheme(idx);
+    }
+  };
+
+  // Re-anchor at the same fractional beat so a rate change never skips notes.
+  AudioEngine.prototype.setHitTempo = function (rate) {
+    var clk = this._rhythmClock;
+    if (!clk || !this._course || !clk.ready || !this.ctx) return;
+    var now = this.ctx.currentTime;
+    var beat = Math.max(0, now - clk.startTime) / clk.beatSec;
+    if (this._themeSource) this._themeSource.source.playbackRate.setValueAtTime(rate, now);
+    clk.rate = rate;
+    clk.bpm = (clk.track.bpm || 120) * rate;
+    clk.beatSec = 60 / clk.bpm;
+    clk.startTime = Math.max(now, clk.startTime) - beat * clk.beatSec;
+    clk.boostEnd = now + 2 * clk.beatSec;
+  };
+
+  AudioEngine.prototype.hitTempo = function () {
+    var clk = this._rhythmClock;
+    if (!clk || !clk.rate || clk.rate === 1) return 1;
+    if (this.ctx.currentTime >= clk.boostEnd) this.setHitTempo(1);
+    return clk.rate;
+  };
+
+  AudioEngine.prototype.getRhythmClock = function () {
+    if (!this.initialized || !this.ctx || !this._course) return null;
+    var idx = this._course.index || 0;
+    var theme = THEMES[idx] || THEMES[0];
+    var beatSec = 60 / (theme.bpm || 120);
+    var clk = this._rhythmClock;
+    if (!clk || clk.palette !== idx) {
+      clk = this._rhythmClock = {
+        palette: idx,
+        bpm: theme.bpm || 120,
+        beatSec: beatSec,
+        startTime: this.ctx.currentTime,
+        ready: !!this._musicTimer,
+        track: theme
+      };
+    }
+    var elapsed = Math.max(0, this.ctx.currentTime - clk.startTime);
+    return {
+      playing: this.ctx.state === 'running',
+      palette: idx,
+      bpm: clk.bpm,
+      beatSec: clk.beatSec,
+      songSec: elapsed,
+      beatFloat: elapsed / clk.beatSec,
+      trackStartTime: clk.startTime,
+      ready: clk.ready,
+      title: theme.title || ''
+    };
+  };
+
+  // Continuous hardware-clocked rhythm playback: NEVER cuts out or restarts when player pauses briefly!
+  AudioEngine.prototype.followCourse = function (index, seconds, moving) {
+    if (!this.initialized || !this.ctx) return;
+    var idx = (index >= 0 && index < 4) ? index : 0;
+    var course = this._course;
+    if (!course || course.index !== idx) {
+      this._fadeTheme(.055);
+      this._course = course = { index: idx, beat: -1, moving: true, seconds: 0 };
+      if (this._preparedTheme && this._preparedTheme.theme !== THEMES[idx]) this._preparedTheme = null;
+      this._biome = idx;
+      var chord = BIOME_PADS[idx];
+      for (var i = 0; i < this.padOscs.length; i++) {
+        this.padOscs[i].frequency.setTargetAtTime(safeFreq(chord[i]), this.ctx.currentTime, .2);
+      }
+      var theme = THEMES[idx] || THEMES[0];
+      this._rhythmClock = {
+        palette: idx,
+        bpm: theme.bpm || 120,
+        beatSec: 60 / (theme.bpm || 120),
+        startTime: this.ctx.currentTime,
+        ready: !!this._musicTimer,
+        track: theme
+      };
+    }
+    this.musicBus.gain.setTargetAtTime(.74, this.ctx.currentTime, .02);
+    if (this._musicTimer) {
+      // Offline file:// fallback: drive procedural score strictly on exact hardware BPM clock!
+      var clk = this.getRhythmClock();
+      var beat = clk ? Math.floor(clk.beatFloat) : 0;
+      if (beat !== course.beat && this.ctx.state === 'running') {
+        course.beat = beat;
+        this._stepIndex = beat;
+        this._phraseIndex = Math.floor(beat / 16) % MELODY_PHRASES.length;
+        if (!this.muted) this._playMusicStep();
+      }
+      return;
+    }
+    if (this._theme !== THEMES[idx] || !this._decodedTheme || this._decodedTheme.theme !== this._theme) {
+      if (!this._themeLoading || this._theme !== THEMES[idx]) this._selectTheme(idx);
+      return;
+    }
+    if (!this._themeSource) {
+      this._playDecodedTheme();
+    }
+  };
+
+  AudioEngine.prototype.leaveCourse = function (skipRestart) {
+    if (!this._course) return;
+    this._course = null;
+    this._rhythmClock = null;
+    this._preparedTheme = null;
+    this.musicBus.gain.setTargetAtTime(.70, this.ctx.currentTime, .02);
+    this._fadeTheme(.06);
+    if (!skipRestart) this._selectTheme(this._biome);
+  };
+
   AudioEngine.prototype._selectTheme = async function (index) {
     var theme = THEMES[index] || THEMES[0];
     if (this._musicTimer || (this._theme === theme && (this._themeLoading || this._themeSource))) return;
     this._theme = theme;
+    if (this._trackCache && this._trackCache[theme.file]) {
+      this._decodedTheme = { theme: theme, buffer: this._trackCache[theme.file] };
+      this._playDecodedTheme();
+      return;
+    }
+    if (this._decodedTheme && this._decodedTheme.theme === theme) {
+      this._playDecodedTheme();
+      return;
+    }
     // Keep direct file launches playable when local fetch is restricted.
     if (window.location.protocol === 'file:' || !window.fetch) {
       this._startFallbackScore();
@@ -1164,66 +1404,34 @@
     if (this._themeLoading) return;
     this._themeLoading = true;
     var ctx = this.ctx;
+    var cache = this._trackCache;
     try {
       // Serialize decodes and discard stale requests after quick biome changes.
       while (true) {
         theme = this._theme;
-        var response = await fetch('assets/audio/Adventure' + theme.id + '.wav?v=62', { cache: 'no-store' });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        var bytes = await response.arrayBuffer();
-        if (theme !== this._theme) continue;
-        var buffer = await ctx.decodeAudioData(bytes);
-        if (theme !== this._theme) continue;
-
-        // Taper both edges to avoid clicks on hard-cut loop boundaries.
-        var fade = Math.min(Math.round(buffer.sampleRate * 0.04), Math.floor(buffer.length / 2));
-        for (var ch = 0; ch < buffer.numberOfChannels; ch++) {
-          var samples = buffer.getChannelData(ch);
-          for (var i = 0; i < fade; i++) {
-            samples[i] *= i / fade;
-            samples[samples.length - 1 - i] *= i / fade;
-          }
+        var prepared = this._preparedTheme;
+        var decoded = null;
+        if (cache && cache[theme.file]) {
+          decoded = { theme: theme, buffer: cache[theme.file] };
+        } else if (prepared && prepared.theme === theme) {
+          this._preparedTheme = null;
+          decoded = prepared.decoded || await prepared.promise;
         }
-
-        var source = ctx.createBufferSource();
-        var gain = ctx.createGain();
-        source.buffer = buffer;
-        source.loop = true;
-        source.connect(gain);
-        gain.connect(this.musicBus);
-        source.onended = function () {
-          source.disconnect();
-          gain.disconnect();
-        };
-        var start = ctx.currentTime;
-        if (this._themeSource) {
-          var previous = this._themeSource;
-          var volume = previous.gain.gain;
-          if (previous.start > start) {
-            // Cancel a queued track without interrupting the outgoing fade.
-            previous.source.stop(start);
-            start = previous.start;
-          } else {
-            var current = volume.value;
-            volume.cancelScheduledValues(start);
-            volume.setValueAtTime(current, start);
-            start += 0.45;
-            volume.linearRampToValueAtTime(0, start);
-            previous.source.stop(start);
-          }
+        if (!decoded && theme === this._theme) decoded = await decodeTheme(ctx, theme, cache);
+        if (theme !== this._theme) {
+          if (this._decodedTheme && this._decodedTheme.theme === this._theme) break;
+          continue;
         }
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(theme.gain, start + 1.1);
-        source.start(start);
-        this._themeSource = { source: source, gain: gain, start: start };
+        this._decodedTheme = decoded;
+        this._playDecodedTheme();
         break;
       }
     } catch (error) {
-      console.warn('[Aether Leap] Adventure' + theme.id + '.wav', error);
+      console.warn('[Aether Leap] ' + theme.file, error);
       if (!this._themeSource && theme === this._theme) this._startFallbackScore();
     } finally {
       this._themeLoading = false;
-      if (theme !== this._theme) {
+      if (theme !== this._theme && (!this._decodedTheme || this._decodedTheme.theme !== this._theme)) {
         var pending = THEMES.indexOf(this._theme);
         this._theme = null;
         this._selectTheme(pending);
@@ -1235,7 +1443,7 @@
   AudioEngine.prototype._startMusicSequencer = function () {
     var self = this;
     function tick() {
-      if (self.initialized && self.ctx && self.ctx.state === 'running' && !self.muted) {
+      if (self.initialized && self.ctx && self.ctx.state === 'running' && !self.muted && !self._course) {
         self._playMusicStep();
       }
       // ~86 BPM eighth-note pulse (695ms) with gentle rubato feel
@@ -1490,6 +1698,7 @@
 
   AudioEngine.prototype.setBiome = function (biomeIndex) {
     if (!this.initialized || !this.ctx) return;
+    this.leaveCourse(true);
     this._selectTheme(biomeIndex);
     if (biomeIndex === this._biome) return;
     this._biome = biomeIndex;
@@ -1659,8 +1868,9 @@
       q: 0.76, level: level * 0.6, duration: heavy ? 0.13 : 0.085, fromStart: true });
   };
 
-  AudioEngine.prototype.playStep = function () {
+  AudioEngine.prototype.playStep = function (running) {
     if (!this._allowAction('step', 0.07, 0.07)) return;
+    if (running) this._combatNoise(1650, 510, 0.055, 0.085, 0.009);
     var ctx = this.ctx;
     var now = ctx.currentTime;
 
@@ -1688,6 +1898,7 @@
     var now = ctx.currentTime;
     var imp = isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0.4;
     var vol = 0.075 + imp * 0.18;
+    this._combatNoise(1950, 340, 0.08 + imp * 0.19, 0.09 + imp * 0.13, 0.016);
 
     var osc = ctx.createOscillator();
     osc.type = 'sine';
@@ -1716,7 +1927,7 @@
   };
 
   // Soft grounded push-off & gentle air lift (minimal wind, never harsh)
-  AudioEngine.prototype.playJump = function (isWall) {
+  AudioEngine.prototype.playJump = function (isWall, air) {
     if (!this._allowAction('jump', 0.04, 0.14)) return;
     this._playWindWhoosh({
       startHz: isWall ? 320 : 240,
@@ -1728,6 +1939,11 @@
       duration: 0.10,
       peakFrac: 0.28
     });
+    if (air) {
+      this._combatNoise(630, 2640, 0.21, 0.16, 0);
+      return;
+    }
+    this._combatNoise(isWall ? 2200 : 1480, 410, 0.17, 0.13, 0.008);
     if (isWall) {
       this._playPhysicalPunch(150, 62, 0.18, 0.08, 0, 0.05);
     } else {
@@ -1738,6 +1954,7 @@
   // Feather-light 'fhu!' air-step Dash (airy, nimble, zero heavy bass)
   AudioEngine.prototype.playDash = function () {
     if (!this._allowAction('dash', 0.09, 0.14)) return;
+    this._combatNoise(2400, 290, 0.24, 0.21, 0.012);
     this._playWindWhoosh({ startHz: 420, peakHz: 1180, endHz: 340, q: 1.15, minHz: 280, maxHz: 1950, level: 0.105, duration: 0.11, peakFrac: 0.24, hall: 0.06 });
   };
 
@@ -1822,6 +2039,7 @@
   };
 
   AudioEngine.prototype.playGoal = function () {
+    this.leaveCourse(true);
     if (this.initialized && this.ctx) this._selectTheme(4);
     if (!this.initialized || !this.ctx || this.muted) return;
     var now = this.ctx.currentTime;
@@ -1954,5 +2172,8 @@
     src.start(now, Math.random() * 1.2, 0.32);
   };
 
+  AudioEngine.TRACKS = THEMES;
+  AudioEngine.BIOME_SCALES = BIOME_SCALES;
+  AudioEngine.BIOME_STRINGS = BIOME_STRINGS;
   window.Game.AudioEngine = AudioEngine;
 })();

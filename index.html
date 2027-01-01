@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Aether Leap</title>
-  <link rel="stylesheet" href="style.css?v=72">
+  <link rel="icon" href="assets/player/idle.png?v=91">
+  <link rel="stylesheet" href="style.css?v=91">
 </head>
 <body>
   <canvas id="gameCanvas" aria-label="Aether Leap 2D Parkur Oyunu"></canvas>
@@ -37,6 +38,7 @@
     <section id="controls" hidden>
       <h2 id="keysHeading">KONTROLLER</h2>
       <dl>
+        <dt>Ritim</dt><dd>D basılıyken yayda zıpla, çift okta atıl, düşmana yaklaşırken vur.</dd>
         <dt>A / D</dt><dd>Hareket · Duvara yaslanarak tutun</dd>
         <dt>Space</dt><dd>Çift zıplama · Alevde basılı tutarak uç</dd>
         <dt>Shift</dt><dd>Yatay atılma · Sol tık ile atılma kesiği</dd>
@@ -48,6 +50,7 @@
         <dt>F / R</dt><dd>Kor Tapınağı denemesi (rekorsuz) / Baştan başla</dd>
         <dt>Esc / M</dt><dd>Duraklat / Sesi değiştir</dd>
       </dl>
+      <p class="music-credit">Müzik: Kevin MacLeod (incompetech.com) · CC BY 4.0</p>
       <button data-back>GERİ</button>
     </section>
     <section id="settings" hidden>
@@ -55,6 +58,16 @@
       <label><input type="checkbox" id="pauseSound" checked>Oyun sesi</label>
       <label><input type="checkbox" id="ghostToggle" checked>En iyi koşunun izi</label>
       <label><input type="checkbox" id="effectsToggle" checked>Dinamik ışık ve hava efektleri</label>
+      <label><input type="checkbox" id="rhythmGuideToggle">Ritim nabız kılavuzu (hafif metronom)</label>
+      <div class="offset-row" role="group" aria-label="Ses gecikme ayarı">
+        <span class="offset-label">Ses gecikme ayarı</span>
+        <span class="offset-ctrl">
+          <button type="button" id="offsetMinus" class="step-btn" aria-label="Ses gecikmesini azalt">−</button>
+          <span id="offsetVal" class="offset-val">0 ms</span>
+          <button type="button" id="offsetPlus" class="step-btn" aria-label="Ses gecikmesini artır">+</button>
+        </span>
+      </div>
+      <p class="music-credit">Müzik: Kevin MacLeod (incompetech.com) · CC BY 4.0</p>
       <button data-back>GERİ</button>
     </section>
   </dialog>
@@ -62,7 +75,8 @@
   <div id="titleOverlay" class="overlay">
     <section>
       <h1>AETHER <span>LEAP</span></h1>
-      <button id="startBtn">OYUNA BAŞLA</button>
+      <button id="startBtn">RİTİM PARKURU</button>
+      <button id="classicBtn">KLASİK PARKUR</button>
       <button data-page="controls">KONTROLLER</button>
       <button data-page="settings">SES / AYARLAR</button>
     </section>
@@ -79,7 +93,7 @@
           <span id="endTime" class="stat-value">00:00.00</span>
         </div>
         <div class="stat-item">
-          <span class="stat-label">DÜŞME</span>
+          <span class="stat-label">YENİDEN DOĞUŞ</span>
           <span id="endFalls" class="stat-value">0</span>
         </div>
         <div class="stat-item">
@@ -87,8 +101,12 @@
           <span id="endBest" class="stat-value">—</span>
         </div>
         <div class="stat-item">
-          <span class="stat-label">KIRILAN MÜHÜR</span>
+          <span class="stat-label" id="courseStat">KIRILAN MÜHÜR</span>
           <span id="endCrystals" class="stat-value">0/0</span>
+        </div>
+        <div id="endRhythmRow" class="stat-item hidden">
+          <span class="stat-label">RİTİM SENKRONU</span>
+          <span id="endRhythmStat" class="stat-value">%100 · TEMEL</span>
         </div>
       </div>
       <p id="newRecordBadge" class="record-badge hidden">YENİ REKOR</p>
@@ -98,16 +116,25 @@
   </div>
 
   <!-- Bump the shared release number for CSS and scripts together. -->
-  <script src="src/config.js?v=72"></script>
-  <script src="src/input.js?v=72"></script>
-  <script src="src/audio.js?v=72"></script>
-  <script src="src/particles.js?v=72"></script>
-  <script src="src/camera.js?v=72"></script>
-  <script src="src/level.js?v=72"></script>
-  <script src="src/encounters.js?v=72"></script>
-  <script src="src/player.js?v=72"></script>
-  <script src="src/slashVfx.js?v=72"></script>
-  <script src="src/renderer.js?v=72"></script>
-  <script src="src/main.js?v=72"></script>
+  <script src="src/config.js?v=91"></script>
+  <script src="src/input.js?v=91"></script>
+  <script src="src/audio.js?v=91"></script>
+  <script src="src/rhythmAudio.js?v=91"></script>
+  <script src="src/particles.js?v=91"></script>
+  <script src="src/camera.js?v=91"></script>
+  <script src="src/beatCourse.js?v=91"></script>
+  <script src="src/level.js?v=91"></script>
+  <script src="src/encounters.js?v=91"></script>
+  <script src="src/player.js?v=91"></script>
+  <script src="src/slashVfx.js?v=91"></script>
+  <script src="src/environmentArt.js?v=91"></script>
+  <script src="src/depthScene.js?v=91"></script>
+  <script src="src/stoneArt.js?v=91"></script>
+  <script src="src/spiritHud.js?v=91"></script>
+  <script src="src/acidArt.js?v=91"></script>
+  <script src="src/briarArt.js?v=91"></script>
+  <script src="src/renderer.js?v=91"></script>
+  <script src="src/rhythm.js?v=91"></script>
+  <script src="src/main.js?v=91"></script>
 </body>
 </html>
